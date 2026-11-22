@@ -139,23 +139,39 @@ def trigger_state_alert(device_id: str, station_name: str, old_status: str, new_
     elif old_status == "BAHAYA" and new_status != "BAHAYA":
         stop_alarm_for_device(device_id)
 
-    # 2. Tier 1: Message-Style Alert (HUJAN / WASPADA / SIAGA)
-    if new_status in ("SIAGA", "WASPADA"):
-        msg = (
-            f"Waspada Kenaikan Air di {station_name}! Tinggi air: {tinggi_air:.1f} cm."
-            if new_status == "WASPADA"
-            else f"Hujan Terdeteksi di {station_name} ({hujan_persen:.0f}%) — Sensor Ultrasonik Aktif."
-        )
+    # 2. Tier 1: Message-Style Alert (WASPADA / SIAGA)
+    if new_status == "WASPADA":
         payload = {
-            "title": f"⚠️ Status {new_status} — {station_name}",
-            "body": msg,
+            "title": f"⚠️ STATUS WASPADA: {station_name}",
+            "body": f"PERINGATAN WASPADA: Ketinggian air mencapai {tinggi_air:.1f} cm (Mendekati Ambang Bahaya). Segera siagakan langkah mitigasi banjir & pantau terus debit air!",
+            "tag": f"floodping-waspada-{device_id}",
+            "renotify": True,
+            "requireInteraction": True,
+            "urgency": "high",
+            "vibrate": [400, 150, 400, 150, 500],
+            "data": {
+                "device_id": device_id,
+                "status": "WASPADA",
+                "action_url": "/"
+            },
+            "actions": [
+                {"action": "open_app", "title": "⚠️ Pantau Ketinggian Air"}
+            ]
+        }
+        asyncio.create_task(broadcast_push_notification(payload, vapid_config))
+
+    elif new_status == "SIAGA":
+        payload = {
+            "title": f"🌧️ SIAGA HUJAN — {station_name}",
+            "body": f"Hujan terdeteksi di {station_name} ({hujan_persen:.0f}%). Sistem telemetri ultrasonik aktif memantau potensi luapan air.",
             "tag": "floodping-rain",
             "renotify": True,
             "requireInteraction": False,
+            "urgency": "normal",
             "vibrate": [200, 100, 200],
             "data": {
                 "device_id": device_id,
-                "status": new_status,
+                "status": "SIAGA",
                 "action_url": "/"
             },
             "actions": [

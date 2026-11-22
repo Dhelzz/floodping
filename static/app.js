@@ -23,6 +23,9 @@ const state = {
   isAlarmActive: false,
   ws: null,
   chart: null,
+  chartRange: 'live',
+  operator: null,
+  token: localStorage.getItem('fp_operator_token') || null,
   vapidPublicKey: window.VAPID_PUBLIC_KEY || '',
   apiKey: window.API_KEY || '',
   isPushSubscribed: false,
@@ -94,6 +97,314 @@ function showToast(title, message, type = 'info', duration = 4000) {
   toast.onclick = () => {
     clearTimeout(timer);
   };
+}
+
+// ==========================================
+// OPERATOR AUTHENTICATION & ACCESS CONTROL
+// ==========================================
+
+async function authFetch(url, options = {}) {
+  options.headers = options.headers || {};
+  if (state.token) {
+    if (options.headers instanceof Headers) {
+      options.headers.set('Authorization', `Bearer ${state.token}`);
+    } else {
+      options.headers['Authorization'] = `Bearer ${state.token}`;
+    }
+  }
+  const response = await fetch(url, options);
+  if (response.status === 401 && !url.includes('/api/v1/auth/login')) {
+    state.operator = null;
+    state.token = null;
+    localStorage.removeItem('fp_operator_token');
+    updateAuthUI();
+    if (state.currentView === 'settings') {
+      switchView('dashboard');
+      openLoginModal();
+    }
+  }
+  return response;
+}
+
+async function checkAuthStatus() {
+  const token = localStorage.getItem('fp_operator_token');
+  if (!token) {
+    state.operator = null;
+    state.token = null;
+    updateAuthUI();
+    return;
+  }
+  try {
+    const res = await fetch('/api/v1/auth/me', {
+      headers: { 'Authorization': `Bearer ${token}` }
+    });
+    const data = await res.json();
+    if (data.ok && data.authenticated && data.user) {
+      state.operator = data.user;
+      state.token = token;
+    } else {
+      state.operator = null;
+      state.token = null;
+      localStorage.removeItem('fp_operator_token');
+    }
+  } catch (e) {
+    console.warn('[Auth] Check status error:', e);
+  }
+  updateAuthUI();
+}
+
+function updateAuthUI() {
+  const btnAuth = document.getElementById('btn-header-auth');
+  const avatar = document.getElementById('header-auth-avatar');
+  const text = document.getElementById('header-auth-text');
+  const desktopLock = document.getElementById('desktop-settings-lock');
+  const drawerCard = document.getElementById('drawer-user-card');
+  const drawerBadge = document.getElementById('drawer-settings-badge');
+
+  if (state.operator) {
+    if (avatar) {
+      avatar.className = 'w-5 h-5 rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 flex items-center justify-center text-[9px] font-black';
+      avatar.textContent = state.operator.avatar_initials || 'OP';
+    }
+    if (text) {
+      text.textContent = state.operator.name.split(' ')[0] || state.operator.username;
+    }
+    if (btnAuth) {
+      btnAuth.title = `Operator: ${state.operator.name} (${state.operator.role}) • Klik untuk info / logout`;
+    }
+    if (desktopLock) desktopLock.classList.add('hidden');
+
+    if (drawerCard) {
+      drawerCard.innerHTML = `
+        <div class="flex items-center justify-between">
+          <div class="flex items-center space-x-2.5 min-w-0">
+            <div class="w-9 h-9 rounded-xl bg-gradient-to-tr from-cyan-500 to-emerald-500 text-white flex items-center justify-center font-black text-xs shadow-md shrink-0">
+              ${state.operator.avatar_initials}
+            </div>
+            <div class="min-w-0">
+              <div class="text-xs font-bold text-white truncate">${state.operator.name}</div>
+              <div class="text-[10px] text-cyan-400 font-mono truncate">${state.operator.role} • ${state.operator.nim}</div>
+            </div>
+          </div>
+          <button onclick="logoutOperator()" class="px-2.5 py-1 rounded-lg bg-red-500/20 text-red-300 border border-red-500/30 text-[10px] font-bold hover:bg-red-500/30 transition-all shrink-0 ml-1">
+            Logout
+          </button>
+        </div>
+      `;
+    }
+
+    if (drawerBadge) {
+      drawerBadge.className = 'text-[10px] px-1.5 py-0.5 rounded-md bg-emerald-500/15 text-emerald-400 flex items-center space-x-1';
+      drawerBadge.innerHTML = `<i data-lucide="check" class="w-3 h-3"></i><span>Aktif</span>`;
+      lucide.createIcons({ root: drawerBadge });
+    }
+  } else {
+    if (avatar) {
+      avatar.className = 'w-5 h-5 rounded-full bg-cyan-500/20 text-cyan-300 flex items-center justify-center text-[10px] font-bold';
+      avatar.innerHTML = `<i data-lucide="user" class="w-3 h-3"></i>`;
+      lucide.createIcons({ root: avatar });
+    }
+    if (text) {
+      text.textContent = 'Login Operator';
+    }
+    if (btnAuth) {
+      btnAuth.title = 'Klik untuk Login Operator';
+    }
+    if (desktopLock) desktopLock.classList.remove('hidden');
+
+    if (drawerCard) {
+      drawerCard.innerHTML = `
+        <div class="flex items-center justify-between">
+          <div class="flex items-center space-x-2.5">
+            <div class="w-8 h-8 rounded-full bg-slate-800 border border-white/10 text-slate-300 flex items-center justify-center text-xs font-bold">
+              <i data-lucide="user" class="w-4 h-4"></i>
+            </div>
+            <div>
+              <div class="text-xs font-bold text-white">Mode Tamu (Publik)</div>
+              <div class="text-[10px] text-slate-400">Monitoring & Notifikasi</div>
+            </div>
+          </div>
+          <button onclick="openLoginModal(); toggleSidebarDrawer(false);" class="px-2.5 py-1 rounded-lg bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 text-[11px] font-bold hover:bg-cyan-500/30 transition-all">
+            Login
+          </button>
+        </div>
+      `;
+      lucide.createIcons({ root: drawerCard });
+    }
+
+    if (drawerBadge) {
+      drawerBadge.className = 'text-[10px] px-1.5 py-0.5 rounded-md bg-amber-500/15 text-amber-400 flex items-center space-x-1';
+      drawerBadge.innerHTML = `<i data-lucide="lock" class="w-3 h-3"></i><span>Operator</span>`;
+      lucide.createIcons({ root: drawerBadge });
+    }
+  }
+}
+
+function handleAuthButtonClick() {
+  if (state.operator) {
+    if (confirm(`Saat ini Anda masuk sebagai ${state.operator.name} (${state.operator.role}).\nApakah Anda ingin logout?`)) {
+      logoutOperator();
+    }
+  } else {
+    openLoginModal();
+  }
+}
+
+function handleSettingsNavClick() {
+  if (!state.operator) {
+    showToast('Akses Terbatas', 'Menu Pengaturan dikunci dan hanya dapat diakses oleh Akun Operator.', 'warning');
+    openLoginModal();
+  } else {
+    switchView('settings');
+  }
+}
+
+function openLoginModal() {
+  const modal = document.getElementById('modal-login');
+  const errorBox = document.getElementById('login-error-msg');
+  if (errorBox) errorBox.classList.add('hidden');
+  if (modal) {
+    modal.classList.remove('hidden');
+    setTimeout(() => {
+      document.getElementById('login-username')?.focus();
+    }, 100);
+  }
+}
+
+function closeLoginModal() {
+  const modal = document.getElementById('modal-login');
+  if (modal) modal.classList.add('hidden');
+}
+
+function fillLoginForm(username, nim) {
+  const uInput = document.getElementById('login-username');
+  const pInput = document.getElementById('login-password');
+  if (uInput) uInput.value = username;
+  if (pInput) pInput.value = nim;
+  const errorBox = document.getElementById('login-error-msg');
+  if (errorBox) errorBox.classList.add('hidden');
+}
+
+async function submitOperatorLogin(e) {
+  if (e) e.preventDefault();
+  const uInput = document.getElementById('login-username');
+  const pInput = document.getElementById('login-password');
+  const errorBox = document.getElementById('login-error-msg');
+  const errorText = document.getElementById('login-error-text');
+  const btnSubmit = document.getElementById('btn-login-submit');
+
+  const username = uInput?.value.trim().toLowerCase() || '';
+  const password = pInput?.value.trim() || '';
+
+  if (!username || !password) {
+    if (errorBox) errorBox.classList.remove('hidden');
+    if (errorText) errorText.textContent = 'Harap isi username dan password (NIM).';
+    return;
+  }
+
+  if (btnSubmit) {
+    btnSubmit.disabled = true;
+    btnSubmit.innerHTML = `<span class="animate-spin inline-block mr-1">⏳</span> Memverifikasi...`;
+  }
+
+  try {
+    const res = await fetch('/api/v1/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username, password })
+    });
+    const data = await res.json();
+
+    if (res.ok && data.ok) {
+      state.token = data.token;
+      state.operator = data.user;
+      localStorage.setItem('fp_operator_token', data.token);
+
+      closeLoginModal();
+      showToast('Login Berhasil', data.message || `Selamat datang, ${data.user.name}!`, 'success');
+      updateAuthUI();
+
+      if (state.currentView !== 'settings') {
+        switchView('settings');
+      }
+    } else {
+      if (errorBox) errorBox.classList.remove('hidden');
+      if (errorText) errorText.textContent = data.detail || 'Autentikasi gagal. Periksa kembali username dan NIM.';
+    }
+  } catch (err) {
+    if (errorBox) errorBox.classList.remove('hidden');
+    if (errorText) errorText.textContent = 'Koneksi ke server gagal: ' + err;
+  } finally {
+    if (btnSubmit) {
+      btnSubmit.disabled = false;
+      btnSubmit.innerHTML = `Masuk Sebagai Operator`;
+    }
+  }
+}
+
+async function logoutOperator() {
+  try {
+    await authFetch('/api/v1/auth/logout', { method: 'POST' });
+  } catch (e) {}
+  state.operator = null;
+  state.token = null;
+  localStorage.removeItem('fp_operator_token');
+  updateAuthUI();
+  showToast('Logout Berhasil', 'Anda telah keluar. Sistem kembali ke mode publik.', 'info');
+  if (state.currentView === 'settings') {
+    switchView('dashboard');
+  }
+}
+
+// ==========================================
+// SIDEBAR DRAWER TOGGLE (Blynk Style)
+// ==========================================
+
+function toggleSidebarDrawer(open) {
+  const drawer = document.getElementById('sidebar-drawer');
+  const backdrop = document.getElementById('drawer-backdrop');
+  if (!drawer || !backdrop) return;
+
+  if (open) {
+    backdrop.classList.remove('hidden');
+    requestAnimationFrame(() => {
+      backdrop.classList.remove('opacity-0');
+      backdrop.classList.add('opacity-100');
+      drawer.classList.remove('-translate-x-full');
+      drawer.classList.add('translate-x-0');
+    });
+  } else {
+    drawer.classList.remove('translate-x-0');
+    drawer.classList.add('-translate-x-full');
+    backdrop.classList.remove('opacity-100');
+    backdrop.classList.add('opacity-0');
+    setTimeout(() => {
+      backdrop.classList.add('hidden');
+    }, 300);
+  }
+}
+
+// Remote Zero-Point D0 Calibration
+async function calibratePostD0(deviceId) {
+  if (!state.operator) {
+    showToast('Akses Terbatas', 'Kalibrasi sensor hanya dapat dilakukan oleh Operator.', 'warning');
+    openLoginModal();
+    return;
+  }
+  const ok = confirm(`Jadwalkan kalibrasi titik nol (D0) untuk ${deviceId}?\nSensor ultrasonik ESP32 akan membaca jarak ke dasar saat pengiriman telemetri berikutnya.`);
+  if (!ok) return;
+
+  try {
+    const resp = await authFetch(`/api/v1/posts/${deviceId}/calibrate`, { method: 'POST' });
+    const data = await resp.json();
+    if (data.ok) {
+      showToast('Kalibrasi D0 Dijadwalkan', data.message, 'success', 5000);
+    } else {
+      showToast('Gagal Kalibrasi', data.detail || 'Terjadi kesalahan.', 'danger');
+    }
+  } catch (e) {
+    showToast('Error Kalibrasi', 'Koneksi gagal: ' + e, 'danger');
+  }
 }
 
 // ==========================================
@@ -342,6 +653,11 @@ function getStatusBadge(status) {
 
 // Navigation View Switcher (Smooth Active Pill Indicator)
 function switchView(viewName) {
+  if (viewName === 'settings' && !state.operator) {
+    showToast('Akses Terbatas', 'Menu Pengaturan dikunci dan hanya dapat diakses oleh Akun Operator.', 'warning');
+    openLoginModal();
+    return;
+  }
   state.currentView = viewName;
 
   document.querySelectorAll('.app-view').forEach(el => el.classList.add('hidden'));
@@ -815,6 +1131,29 @@ function updateWeatherWidget(wData) {
   if (elTemp) elTemp.textContent = `${wData.temperature !== undefined ? wData.temperature : 28}°C`;
   if (elTime) elTime.textContent = `${wData.location} • ${wData.source || 'Open-Meteo'}`;
   if (elPrecip) elPrecip.textContent = `Hujan: ${wData.precipitation_mm || 0} mm • Angin: ${wData.wind_speed_kmh || 5} km/j`;
+
+  // Render 24-Hour Forecast Horizontal Strip (3-hour intervals)
+  const elHourlyStrip = document.getElementById('weather-hourly-strip');
+  if (elHourlyStrip && Array.isArray(wData.hourly_forecast) && wData.hourly_forecast.length > 0) {
+    elHourlyStrip.innerHTML = wData.hourly_forecast.map(slot => {
+      const isHighRain = (slot.pop || 0) >= 40;
+      return `
+        <div class="flex-shrink-0 flex flex-col items-center justify-between p-2.5 rounded-xl bg-slate-950/70 border border-white/10 min-w-[76px] space-y-1.5 transition-all hover:border-cyan-500/30">
+          <span class="text-[10px] text-slate-400 font-mono font-semibold">${slot.time}</span>
+          <div class="p-1 rounded-lg ${isHighRain ? 'bg-cyan-500/20 text-cyan-300' : 'bg-slate-900 text-slate-300'}">
+            <i data-lucide="${slot.icon || 'cloud'}" class="w-4 h-4 stroke-[1.75]"></i>
+          </div>
+          <div class="text-xs font-bold text-slate-200 font-mono tabular-nums">${slot.temp}°C</div>
+          <div class="text-[9px] font-bold ${isHighRain ? 'text-cyan-300 bg-cyan-500/20 border border-cyan-500/30' : 'text-slate-400 bg-slate-900 border border-white/5'} px-1.5 py-0.5 rounded-full flex items-center space-x-0.5">
+            <span>💧</span>
+            <span>${slot.pop}%</span>
+          </div>
+        </div>
+      `;
+    }).join('');
+    lucide.createIcons({ root: elHourlyStrip });
+  }
+
   updateKpiBar();
 }
 
@@ -892,7 +1231,7 @@ async function triggerSimulationSettings(status) {
 
 async function executeSimulation(deviceId, status) {
   try {
-    const resp = await fetch('/api/v1/simulate', {
+    const resp = await authFetch('/api/v1/simulate', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -920,10 +1259,68 @@ async function executeSimulation(deviceId, status) {
   }
 }
 
+// Crosshair Plugin for Chart.js (Vertical Dotted Line & Interaction Index Mode)
+const crosshairPlugin = {
+  id: 'crosshairPlugin',
+  afterDraw: (chart) => {
+    if (chart.tooltip?._active?.length) {
+      const activePoint = chart.tooltip._active[0];
+      const ctx = chart.ctx;
+      const x = activePoint.element.x;
+      const topY = chart.scales.y.top;
+      const bottomY = chart.scales.y.bottom;
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.setLineDash([4, 4]);
+      ctx.moveTo(x, topY);
+      ctx.lineTo(x, bottomY);
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.7)'; // cyan-400
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+};
+
+// Switch Telemetry Range (Live, 1 Jam, 24 Jam)
+async function setTelemetryRange(range) {
+  state.chartRange = range;
+  
+  const btnLive = document.getElementById('chart-btn-live');
+  const btn1h = document.getElementById('chart-btn-1h');
+  const btn24h = document.getElementById('chart-btn-24h');
+
+  const activeClasses = ['bg-cyan-500/20', 'text-cyan-400', 'border-cyan-500/30'];
+  const inactiveClasses = ['text-slate-400'];
+
+  [btnLive, btn1h, btn24h].forEach(btn => {
+    if (!btn) return;
+    activeClasses.forEach(c => btn.classList.remove(c));
+    inactiveClasses.forEach(c => btn.classList.add(c));
+  });
+
+  const activeBtn = range === '24h' ? btn24h : (range === '1h' ? btn1h : btnLive);
+  if (activeBtn) {
+    inactiveClasses.forEach(c => activeBtn.classList.remove(c));
+    activeClasses.forEach(c => activeBtn.classList.add(c));
+  }
+
+  let limit = 30;
+  if (range === '1h') limit = 60;
+  if (range === '24h') limit = 288;
+
+  await loadTelemetryChart(state.selectedPost, limit);
+}
+
 // Chart.js Telemetry Initializer
-async function loadTelemetryChart(deviceId) {
+async function loadTelemetryChart(deviceId, limit = null) {
   try {
-    const resp = await fetch(`/api/v1/telemetry/history?device_id=${deviceId}&limit=30`);
+    let lim = limit;
+    if (!lim) {
+      lim = state.chartRange === '24h' ? 288 : (state.chartRange === '1h' ? 60 : 30);
+    }
+    const resp = await fetch(`/api/v1/telemetry/history?device_id=${deviceId}&limit=${lim}`);
     const history = await resp.json();
 
     const labels = history.map(h => (h.timestamp ? h.timestamp.split(' ')[1] : ''));
@@ -956,7 +1353,7 @@ async function loadTelemetryChart(deviceId) {
           borderWidth: 2.5,
           tension: 0.35,
           fill: true,
-          pointRadius: 2,
+          pointRadius: history.length > 80 ? 0 : 2,
           pointHoverRadius: 5
         }]
       },
@@ -964,6 +1361,10 @@ async function loadTelemetryChart(deviceId) {
         responsive: true,
         maintainAspectRatio: false,
         animation: { duration: 300 },
+        interaction: {
+          mode: 'index',
+          intersect: false
+        },
         scales: {
           x: {
             grid: { color: 'rgba(255, 255, 255, 0.05)' },
@@ -984,11 +1385,32 @@ async function loadTelemetryChart(deviceId) {
             borderWidth: 1,
             titleColor: '#e2e8f0',
             bodyColor: '#38bdf8',
-            titleFont: { family: 'Inter' },
-            bodyFont: { family: 'JetBrains Mono' }
+            titleFont: { family: 'Inter', weight: 'bold' },
+            bodyFont: { family: 'JetBrains Mono' },
+            padding: 10,
+            displayColors: false,
+            callbacks: {
+              title: (items) => {
+                if (!items.length) return '';
+                return `Waktu: ${items[0].label} WIB`;
+              },
+              label: (context) => {
+                const val = context.parsed.y;
+                let statusLabel = 'AMAN';
+                const waspada = state.thresholds.batas_waspada || 30.0;
+                const bahaya = state.thresholds.batas_bahaya || 60.0;
+                if (val >= bahaya) statusLabel = 'BAHAYA';
+                else if (val >= waspada) statusLabel = 'WASPADA';
+                return [
+                  `Tinggi Air: ${val.toFixed(1)} cm`,
+                  `Status: ${statusLabel}`
+                ];
+              }
+            }
           }
         }
-      }
+      },
+      plugins: [crosshairPlugin]
     });
   } catch (e) {
     console.error('[Chart] Error loading history:', e);
@@ -997,6 +1419,7 @@ async function loadTelemetryChart(deviceId) {
 
 function appendTelemetryToChart(deviceId, reading) {
   if (state.selectedPost !== deviceId || !state.chart) return;
+  if (state.chartRange !== 'live') return; // Only stream-append when on Live view
 
   const timeLabel = reading.timestamp ? reading.timestamp.split(' ')[1] : '';
   state.chart.data.labels.push(timeLabel);
@@ -1446,12 +1869,15 @@ async function renderSettingsPostsManagement() {
               </div>
             </div>
           ` : `
-            <div class="p-3 rounded-xl bg-emerald-950/30 border border-emerald-500/20 text-xs text-emerald-300 flex items-center justify-between">
+            <div class="p-3.5 rounded-xl bg-emerald-950/30 border border-emerald-500/20 text-xs text-emerald-300 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <span class="flex items-center space-x-2">
-                <i data-lucide="wifi" class="w-4 h-4 text-emerald-400 stroke-[1.75]"></i>
+                <i data-lucide="wifi" class="w-4 h-4 text-emerald-400 stroke-[1.75] shrink-0"></i>
                 <span>Pos ini menerima pembacaan sensor langsung dari hardware ESP32 melalui WiFi HTTP POST atau direct USB Serial.</span>
               </span>
-              <span class="px-2 py-0.5 rounded bg-emerald-500/20 font-bold">LIVE TELEMETRY</span>
+              <button onclick="calibratePostD0('${p.device_id}')" class="px-3 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-300 font-bold text-xs flex items-center space-x-1.5 shrink-0 transition-all shadow-sm">
+                <i data-lucide="crosshair" class="w-3.5 h-3.5"></i>
+                <span>Kalibrasi Titik Nol (D0)</span>
+              </button>
             </div>
           `}
         </div>
@@ -1489,7 +1915,7 @@ function syncInputVal(deviceId, param, unit) {
 // Switch Post Mode live between hardware and dummy
 async function updatePostMode(deviceId, newType) {
   try {
-    const resp = await fetch(`/api/v1/posts/${deviceId}`, {
+    const resp = await authFetch(`/api/v1/posts/${deviceId}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ type: newType })
@@ -1528,7 +1954,7 @@ async function saveDummyConfig(deviceId) {
   };
 
   try {
-    const resp = await fetch(`/api/v1/posts/${deviceId}`, {
+    const resp = await authFetch(`/api/v1/posts/${deviceId}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload)
@@ -1551,7 +1977,7 @@ async function deletePostPrompt(deviceId, name) {
   if (!ok) return;
 
   try {
-    const resp = await fetch(`/api/v1/posts/${deviceId}`, { method: 'DELETE' });
+    const resp = await authFetch(`/api/v1/posts/${deviceId}`, { method: 'DELETE' });
     const res = await resp.json();
     if (res.ok) {
       delete state.posts[deviceId];
@@ -1708,7 +2134,7 @@ async function submitAddPost(event) {
   };
 
   try {
-    const resp = await fetch('/api/v1/posts', {
+    const resp = await authFetch('/api/v1/posts', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload)
@@ -1734,7 +2160,7 @@ async function submitAddPost(event) {
 // Fetch and Setup Settings Panel
 async function fetchSettings() {
   try {
-    const resp = await fetch('/api/v1/config');
+    const resp = await authFetch('/api/v1/config');
     const cfg = await resp.json();
 
     state.apiKey = cfg.api_key;
@@ -1768,7 +2194,7 @@ async function saveThresholds(event) {
   const d0 = parseFloat(document.getElementById('setting-th-d0')?.value);
 
   try {
-    const resp = await fetch('/api/v1/config/thresholds', {
+    const resp = await authFetch('/api/v1/config/thresholds', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -1794,7 +2220,7 @@ async function regenerateApiKey() {
     return;
   }
   try {
-    const resp = await fetch('/api/v1/config/regenerate-key', { method: 'POST' });
+    const resp = await authFetch('/api/v1/config/regenerate-key', { method: 'POST' });
     const res = await resp.json();
     if (res.ok) {
       state.apiKey = res.api_key;
@@ -1822,7 +2248,7 @@ async function loadSerialPorts() {
   if (!select) return;
 
   try {
-    const resp = await fetch('/api/v1/serial/ports');
+    const resp = await authFetch('/api/v1/serial/ports');
     const ports = await resp.json();
 
     select.innerHTML = '';
@@ -1851,7 +2277,7 @@ async function connectSerialPort() {
   }
 
   try {
-    const resp = await fetch(`/api/v1/serial/connect?port=${port}&baudrate=115200`, { method: 'POST' });
+    const resp = await authFetch(`/api/v1/serial/connect?port=${port}&baudrate=115200`, { method: 'POST' });
     const res = await resp.json();
     if (res.ok) {
       showToast('Serial Terhubung', `USB Serial terhubung pada ${port} (115200 Baud).`, 'success');
@@ -1995,9 +2421,13 @@ async function subscribePushNotification() {
 
 async function sendTestPush() {
   try {
-    const resp = await fetch('/api/v1/test-push', { method: 'POST' });
+    const resp = await authFetch('/api/v1/test-push', { method: 'POST' });
     const res = await resp.json();
-    showToast('Uji Push Terkirim', res.message, 'success');
+    if (res.ok) {
+      showToast('Uji Push Terkirim', res.message, 'success');
+    } else {
+      showToast('Uji Push Gagal', res.detail || 'Gagal mengirim push.', 'danger');
+    }
   } catch (e) {
     showToast('Uji Push Gagal', 'Gagal mengirim test push: ' + e, 'danger');
   }
@@ -2017,10 +2447,34 @@ function updatePushSubscriptionUI(isSubscribed, label) {
     btn.innerHTML = `<i data-lucide="bell" class="w-4 h-4 stroke-[1.75]"></i><span>${btnText}</span>`;
     lucide.createIcons({ root: btn });
   }
+
+  // Drawer push button & label sync
+  const drawerPushStatus = document.getElementById('drawer-push-status');
+  const drawerPushBtnText = document.getElementById('drawer-push-btn-text');
+  if (drawerPushStatus) {
+    drawerPushStatus.textContent = label;
+    drawerPushStatus.className = isSubscribed ? 'text-[10px] font-bold text-emerald-400' : 'text-[10px] font-bold text-slate-400';
+  }
+  if (drawerPushBtnText) {
+    drawerPushBtnText.textContent = isSubscribed ? 'Perbarui Izin Notifikasi' : 'Aktifkan Notifikasi';
+  }
+
+  // Header Bell Icon sync
+  const headerBell = document.getElementById('header-bell-icon');
+  const headerBellText = document.getElementById('header-bell-text');
+  if (headerBell) {
+    headerBell.className = isSubscribed ? 'w-4 h-4 text-emerald-400 animate-bounce' : 'w-4 h-4 text-slate-400';
+  }
+  if (headerBellText) {
+    headerBellText.textContent = isSubscribed ? 'Notif Aktif' : 'Notifikasi';
+  }
 }
 
 // Window Load Bootstrap
 window.addEventListener('DOMContentLoaded', () => {
+  // Check active operator auth session on load
+  checkAuthStatus();
+
   // Navigation event listeners
   document.querySelectorAll('[data-nav-target]').forEach(btn => {
     btn.addEventListener('click', () => {

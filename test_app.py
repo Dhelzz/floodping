@@ -85,10 +85,62 @@ def run_tests():
     assert t_res.get("batas_bahaya") == 60.0
     print(f"[PASS] POST /api/v1/telemetry with X-API-Key -> 200 OK & Bidirectional Response")
 
-    # 7. Test Demo Simulator (Classroom override)
-    res = client.post("/api/v1/simulate", json={"device_id": "POS-01", "status": "BAHAYA"})
+    # 6b. Test Operator Authentication & Protection
+    # Unauthorized attempt to simulate
+    unauth_sim = client.post("/api/v1/simulate", json={"device_id": "POS-01", "status": "BAHAYA"})
+    assert unauth_sim.status_code == 401, f"Expected 401 unauth simulate, got {unauth_sim.status_code}"
+    print("[PASS] POST /api/v1/simulate without auth -> 401 Unauthorized (Protected)")
+
+    # Failed login attempt
+    fail_login = client.post("/api/v1/auth/login", json={"username": "fadhel", "password": "wrongpassword"})
+    assert fail_login.status_code == 401
+    print("[PASS] POST /api/v1/auth/login with wrong NIM -> 401 Unauthorized")
+
+    # Successful login attempt (Fadhel Muhammad Dzikri - 261010100778)
+    login_res = client.post("/api/v1/auth/login", json={"username": "fadhel", "password": "261010100778"})
+    assert login_res.status_code == 200, f"Login failed: {login_res.text}"
+    login_data = login_res.json()
+    assert login_data.get("ok") is True
+    token = login_data.get("token")
+    assert token and token.startswith("fp_token_")
+    auth_headers = {"Authorization": f"Bearer {token}"}
+    print(f"[PASS] POST /api/v1/auth/login (fadhel) -> 200 OK, Token: {token[:18]}...")
+
+    # Verify /api/v1/auth/me
+    me_res = client.get("/api/v1/auth/me", headers=auth_headers)
+    assert me_res.status_code == 200
+    assert me_res.json().get("user", {}).get("username") == "fadhel"
+    print(f"[PASS] GET /api/v1/auth/me -> Operator {me_res.json().get('user', {}).get('name')}")
+
+    # 6c. Test Remote D0 Calibration Endpoint
+    calib_sched = client.post("/api/v1/posts/POS-01/calibrate", headers=auth_headers)
+    assert calib_sched.status_code == 200
+    assert calib_sched.json().get("ok") is True
+    print("[PASS] POST /api/v1/posts/POS-01/calibrate -> Scheduled calibration")
+
+    # Verify telemetry ingestion picks up calibrate_d0: True
+    t_calib = client.post(
+        "/api/v1/telemetry",
+        headers={"X-API-Key": api_key},
+        json={
+            "device_id": "POS-01",
+            "suhu": 29.0,
+            "kelembapan": 75,
+            "hujan_persen": 0,
+            "hujan_valid": True,
+            "tinggi_air": 10.0,
+            "d0": 150.0,
+            "status": "AMAN"
+        }
+    )
+    assert t_calib.status_code == 200
+    assert t_calib.json().get("calibrate_d0") is True
+    print("[PASS] POST /api/v1/telemetry -> Received calibrate_d0: true flag for ESP32!")
+
+    # 7. Test Demo Simulator (Classroom override) with Operator Token
+    res = client.post("/api/v1/simulate", headers=auth_headers, json={"device_id": "POS-01", "status": "BAHAYA"})
     assert res.status_code == 200
-    print("[PASS] POST /api/v1/simulate POS-01 -> BAHAYA")
+    print("[PASS] POST /api/v1/simulate POS-01 -> BAHAYA (Authenticated)")
 
     # Verify status change reflected in posts
     res = client.get("/api/v1/posts")
@@ -105,7 +157,7 @@ def run_tests():
     print("[PASS] POST /api/v1/alarm/acknowledge -> Alarm silenced")
 
     # 9. Reset Simulator override
-    res = client.post("/api/v1/simulate", json={"device_id": "POS-01", "status": "AUTO"})
+    res = client.post("/api/v1/simulate", headers=auth_headers, json={"device_id": "POS-01", "status": "AUTO"})
     assert res.status_code == 200
     print("[PASS] POST /api/v1/simulate POS-01 -> AUTO reset")
 
@@ -137,7 +189,7 @@ def run_tests():
             "auto_fluctuate": True
         }
     }
-    create_res = client.post("/api/v1/posts", json=new_post_payload)
+    create_res = client.post("/api/v1/posts", headers=auth_headers, json=new_post_payload)
     assert create_res.status_code == 200, f"Create post failed: {create_res.text}"
     assert create_res.json().get("ok") is True
     print("[PASS] POST /api/v1/posts -> Created POS-04 successfully")
@@ -153,7 +205,7 @@ def run_tests():
     print("[PASS] GET /api/v1/posts -> POS-04 verified with dummy_config")
 
     # UPDATE POST (Switch mode & fine-tuning)
-    update_res = client.put("/api/v1/posts/POS-04", json={
+    update_res = client.put("/api/v1/posts/POS-04", headers=auth_headers, json={
         "name": "Pos 4 — Bendungan Hilir Updated",
         "type": "dummy",
         "dummy_config": {
@@ -172,7 +224,7 @@ def run_tests():
     print("[PASS] PUT /api/v1/posts/POS-04 -> Updated name and fine-tuning baseline successfully")
 
     # DELETE POST
-    del_res = client.delete("/api/v1/posts/POS-04")
+    del_res = client.delete("/api/v1/posts/POS-04", headers=auth_headers)
     assert del_res.status_code == 200, f"Delete post failed: {del_res.text}"
     assert del_res.json().get("ok") is True
     print("[PASS] DELETE /api/v1/posts/POS-04 -> Deleted POS-04 successfully")

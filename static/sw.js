@@ -43,7 +43,7 @@ self.addEventListener('push', (event) => {
     vibrate: data.vibrate || (isBahaya ? [600, 200, 600, 200, 1000] : [200, 100, 200]),
     tag: data.tag || 'floodping-alert',
     renotify: data.renotify !== undefined ? data.renotify : true,
-    requireInteraction: isBahaya,
+    requireInteraction: data.requireInteraction !== undefined ? data.requireInteraction : isBahaya,
     data: data.data || { action_url: '/?alarm=1' },
     actions: data.actions || (isBahaya ? [
       { action: 'open_app', title: '🚨 Buka Pantauan' },

@@ -12,7 +12,7 @@ import time
 from contextlib import asynccontextmanager
 from typing import Dict, Any, List, Optional
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Header, HTTPException, Query, Request, BackgroundTasks
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Header, HTTPException, Query, Request, BackgroundTasks, Depends
 from fastapi.responses import HTMLResponse, JSONResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -71,6 +71,77 @@ device_last_status: Dict[str, str] = {
 
 # Serial worker instance
 serial_worker: Optional[SerialWorker] = None
+
+# Operator Directory (Auth for sensitive actions)
+OPERATORS: Dict[str, Dict[str, str]] = {
+    "andra": {
+        "username": "andra",
+        "name": "Andra Hafidz Setiawan",
+        "nim": "261010100681",
+        "role": "Lead Operator",
+        "avatar_initials": "AH"
+    },
+    "fadhel": {
+        "username": "fadhel",
+        "name": "Fadhel Muhammad Dzikri",
+        "nim": "261010100778",
+        "role": "System Architect",
+        "avatar_initials": "FM"
+    },
+    "nurul": {
+        "username": "nurul",
+        "name": "Nurul Hidayatunnisa Al Fath",
+        "nim": "261010100740",
+        "role": "Telemetry Analyst",
+        "avatar_initials": "NH"
+    },
+    "sidik": {
+        "username": "sidik",
+        "name": "Sidik Sopikurohman",
+        "nim": "261010100671",
+        "role": "Field Engineer",
+        "avatar_initials": "SS"
+    },
+    "rizal": {
+        "username": "rizal",
+        "name": "Muhammad Rizal Daffa Dhiyaulhak",
+        "nim": "261010100748",
+        "role": "Network Specialist",
+        "avatar_initials": "MR"
+    },
+    "hamzah": {
+        "username": "hamzah",
+        "name": "Muhammad Hamzah Muth'i",
+        "nim": "261010100599",
+        "role": "Hardware Engineer",
+        "avatar_initials": "MH"
+    }
+}
+
+# In-memory operator sessions & calibration flags
+active_sessions: Dict[str, Dict[str, Any]] = {}
+pending_calibrations: Dict[str, bool] = {}
+
+
+async def get_current_operator(authorization: Optional[str] = Header(None)) -> Dict[str, Any]:
+    """Dependency protecting operator-only sensitive endpoints."""
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(
+            status_code=401,
+            detail="401 Unauthorized: Fitur ini terkunci dan memerlukan login akun operator."
+        )
+    token = authorization.split("Bearer ", 1)[1].strip()
+    session = active_sessions.get(token)
+    if not session or session.get("expires_at", 0) < time.time():
+        active_sessions.pop(token, None)
+        raise HTTPException(
+            status_code=401,
+            detail="401 Unauthorized: Sesi operator telah kedaluwarsa atau tidak valid. Silakan login kembali."
+        )
+    op = OPERATORS.get(session["username"])
+    if not op:
+        raise HTTPException(status_code=401, detail="Akun operator tidak ditemukan.")
+    return op
 
 
 async def process_telemetry_payload(data: Dict[str, Any], source: str = "HTTP") -> Dict[str, Any]:
@@ -269,6 +340,11 @@ templates = Jinja2Templates(directory="templates")
 
 
 # --- Pydantic Request Models ---
+class LoginInput(BaseModel):
+    username: str
+    password: str
+
+
 class TelemetryInput(BaseModel):
     device_id: str = "POS-01"
     suhu: Optional[float] = None
@@ -349,6 +425,62 @@ async def index_page(request: Request):
 
 # --- API v1 Endpoints ---
 
+# --- Authentication Endpoints (Operator Login) ---
+@app.post("/api/v1/auth/login")
+async def operator_login(payload: LoginInput):
+    """Authenticate operator by username & password (NIM)."""
+    clean_user = payload.username.strip().lower()
+    clean_pass = payload.password.strip()
+
+    op = OPERATORS.get(clean_user)
+    if not op or op["nim"] != clean_pass:
+        raise HTTPException(
+            status_code=401,
+            detail="Autentikasi gagal: Username atau NIM tidak cocok."
+        )
+
+    token = f"fp_token_{secrets.token_hex(20)}"
+    active_sessions[token] = {
+        "username": clean_user,
+        "logged_in_at": time.time(),
+        "expires_at": time.time() + (7 * 86400)  # 7 days
+    }
+    logger.info(f"[Auth] Operator {op['name']} ({clean_user}) successfully logged in.")
+    return {
+        "ok": True,
+        "message": f"Selamat datang, {op['name']}!",
+        "token": token,
+        "user": op
+    }
+
+
+@app.post("/api/v1/auth/logout")
+async def operator_logout(authorization: Optional[str] = Header(None)):
+    """Log out current operator and invalidate session."""
+    if authorization and authorization.startswith("Bearer "):
+        token = authorization.split("Bearer ", 1)[1].strip()
+        active_sessions.pop(token, None)
+    return {"ok": True, "message": "Berhasil logout."}
+
+
+@app.get("/api/v1/auth/me")
+async def operator_me(authorization: Optional[str] = Header(None)):
+    """Check currently active operator session."""
+    if not authorization or not authorization.startswith("Bearer "):
+        return {"ok": False, "authenticated": False, "user": None}
+    token = authorization.split("Bearer ", 1)[1].strip()
+    session = active_sessions.get(token)
+    if not session or session.get("expires_at", 0) < time.time():
+        active_sessions.pop(token, None)
+        return {"ok": False, "authenticated": False, "user": None}
+    op = OPERATORS.get(session["username"])
+    return {
+        "ok": True,
+        "authenticated": True,
+        "user": op
+    }
+
+
 @app.post("/api/v1/telemetry")
 async def receive_telemetry(payload: TelemetryInput, x_api_key: Optional[str] = Header(None)):
     """
@@ -363,8 +495,19 @@ async def receive_telemetry(payload: TelemetryInput, x_api_key: Optional[str] = 
             detail="401 Unauthorized: Invalid or missing X-API-Key header."
         )
 
+    dev_id = payload.device_id.strip().upper()
+    should_calib = pending_calibrations.pop(dev_id, False)
+
     # Ingest telemetry
     processed = await process_telemetry_payload(payload.model_dump(), source="ESP32_HTTP")
+
+    # If incoming payload carries calibrated d0 from hardware, update config automatically
+    if payload.d0 is not None and payload.d0 > 0:
+        posts = app_config.setdefault("posts", {})
+        if dev_id in posts and abs(posts[dev_id].get("d0", 150.0) - payload.d0) > 0.05:
+            posts[dev_id]["d0"] = round(payload.d0, 1)
+            config_manager.save_config(app_config)
+            logger.info(f"[Calibration] Updated post {dev_id} d0 to {payload.d0} cm from hardware")
 
     # Fetch live weather (cached 10 min)
     live_w = await weather.get_live_weather()
@@ -377,21 +520,22 @@ async def receive_telemetry(payload: TelemetryInput, x_api_key: Optional[str] = 
         "batas_waspada": thresholds.get("batas_waspada", 30.0),
         "batas_bahaya": thresholds.get("batas_bahaya", 60.0),
         "device_id": processed.get("device_id"),
-        "status_recorded": processed.get("status")
+        "status_recorded": processed.get("status"),
+        "calibrate_d0": should_calib
     }
 
 
 @app.get("/api/v1/weather")
 async def get_weather():
-    """Fetch live weather for Parung / Pamulang from Open-Meteo API (10-minute cache)."""
+    """Fetch live weather for Pamulang from Open-Meteo API (10-minute cache)."""
     return await weather.get_live_weather()
 
 
 @app.post("/api/v1/simulate")
-async def simulate_status(payload: SimulateInput):
+async def simulate_status(payload: SimulateInput, operator: Dict = Depends(get_current_operator)):
     """
     Demo Simulator: Override any post (POS-01, POS-02, POS-03) to AMAN, SIAGA, WASPADA, or BAHAYA,
-    or pass 'AUTO' to reset to normal realistic behavior.
+    or pass 'AUTO' to reset to normal realistic behavior. Protected: requires operator login.
     """
     try:
         res = simulator.set_manual_override(payload.device_id, payload.status)
@@ -466,8 +610,8 @@ async def acknowledge_alarm(payload: Optional[AlarmAckInput] = None):
 
 
 @app.post("/api/v1/test-push")
-async def test_push():
-    """Send test notification to verify Web Push is working."""
+async def test_push(operator: Dict = Depends(get_current_operator)):
+    """Send test notification to verify Web Push is working. Protected: requires operator login."""
     vapid_cfg = app_config.get("vapid", {})
     payload = {
         "title": "🔔 Uji Coba Notifikasi FloodPing-Py",
@@ -482,7 +626,7 @@ async def test_push():
     sent_count = await notifier.broadcast_push_notification(payload, vapid_cfg)
     return {
         "ok": True,
-        "message": f"Test push dikirim ke {sent_count} perangkat terdaftar."
+        "message": f"Test push dikirim ke {sent_count} perangkat terdaftar oleh {operator['name']}."
     }
 
 
@@ -551,8 +695,8 @@ async def get_posts():
 
 
 @app.post("/api/v1/posts")
-async def create_post(payload: PostCreateInput):
-    """Create a new monitoring post with ID, name, coords, d0, and mode."""
+async def create_post(payload: PostCreateInput, operator: Dict = Depends(get_current_operator)):
+    """Create a new monitoring post with ID, name, coords, d0, and mode. Protected."""
     clean_id = payload.device_id.strip().upper()
     if not clean_id:
         raise HTTPException(status_code=400, detail="Device ID tidak boleh kosong.")
@@ -598,14 +742,14 @@ async def create_post(payload: PostCreateInput):
 
     return {
         "ok": True,
-        "message": f"Pos {clean_id} berhasil ditambahkan.",
+        "message": f"Pos {clean_id} berhasil ditambahkan oleh {operator['name']}.",
         "post": {"device_id": clean_id, **new_post}
     }
 
 
 @app.put("/api/v1/posts/{device_id}")
-async def update_post(device_id: str, payload: PostUpdateInput):
-    """Update configuration, mode, and dummy fine-tuning for an existing post."""
+async def update_post(device_id: str, payload: PostUpdateInput, operator: Dict = Depends(get_current_operator)):
+    """Update configuration, mode, and dummy fine-tuning for an existing post. Protected."""
     clean_id = device_id.strip().upper()
     posts = app_config.setdefault("posts", {})
     if clean_id not in posts:
@@ -649,14 +793,14 @@ async def update_post(device_id: str, payload: PostUpdateInput):
 
     return {
         "ok": True,
-        "message": f"Pos {clean_id} berhasil diperbarui.",
+        "message": f"Pos {clean_id} berhasil diperbarui oleh {operator['name']}.",
         "post": {"device_id": clean_id, **post}
     }
 
 
 @app.delete("/api/v1/posts/{device_id}")
-async def delete_post(device_id: str):
-    """Delete a monitoring post."""
+async def delete_post(device_id: str, operator: Dict = Depends(get_current_operator)):
+    """Delete a monitoring post. Protected."""
     clean_id = device_id.strip().upper()
     posts = app_config.setdefault("posts", {})
     if clean_id not in posts:
@@ -681,7 +825,24 @@ async def delete_post(device_id: str):
 
     return {
         "ok": True,
-        "message": f"Pos {clean_id} berhasil dihapus."
+        "message": f"Pos {clean_id} berhasil dihapus oleh {operator['name']}."
+    }
+
+
+@app.post("/api/v1/posts/{device_id}/calibrate")
+async def trigger_post_calibration(device_id: str, operator: Dict = Depends(get_current_operator)):
+    """Schedule zero-point D0 calibration on the hardware post during next telemetry ingestion. Protected."""
+    clean_id = device_id.strip().upper()
+    posts = app_config.get("posts", {})
+    if clean_id not in posts:
+        raise HTTPException(status_code=404, detail=f"Pos '{clean_id}' tidak ditemukan.")
+
+    pending_calibrations[clean_id] = True
+    logger.info(f"[Calibration] Operator {operator['name']} scheduled D0 calibration for {clean_id}")
+    return {
+        "ok": True,
+        "device_id": clean_id,
+        "message": f"Perintah kalibrasi D0 dijadwalkan untuk {clean_id}. Sensor akan membaca jarak saat payload berikutnya dikirim."
     }
 
 
@@ -708,20 +869,21 @@ async def get_alerts(limit: int = 50):
 
 
 @app.get("/api/v1/config")
-async def get_settings():
-    """Get system thresholds and public configuration."""
+async def get_settings(operator: Dict = Depends(get_current_operator)):
+    """Get system thresholds and configuration. Protected: requires operator login."""
     return {
         "api_key": app_config.get("api_key"),
         "thresholds": app_config.get("thresholds"),
         "location": app_config.get("location"),
         "serial": app_config.get("serial"),
-        "vapid_public_key": app_config.get("vapid", {}).get("public_key")
+        "vapid_public_key": app_config.get("vapid", {}).get("public_key"),
+        "operator": operator
     }
 
 
 @app.post("/api/v1/config/thresholds")
-async def update_thresholds(th: ThresholdsInput):
-    """Update water level and rain thresholds."""
+async def update_thresholds(th: ThresholdsInput, operator: Dict = Depends(get_current_operator)):
+    """Update water level and rain thresholds. Protected."""
     current = app_config.get("thresholds", {})
     if th.batas_siaga_hujan is not None:
         current["batas_siaga_hujan"] = th.batas_siaga_hujan
@@ -745,24 +907,24 @@ async def update_thresholds(th: ThresholdsInput):
 
 
 @app.post("/api/v1/config/regenerate-key")
-async def regenerate_api_key():
-    """Regenerate secret API Key for ESP32."""
+async def regenerate_api_key(operator: Dict = Depends(get_current_operator)):
+    """Regenerate secret API Key for ESP32. Protected."""
     new_key = f"FLOODPING-KEY-{secrets.token_hex(16).upper()}"
     app_config["api_key"] = new_key
     config_manager.save_config(app_config)
-    logger.info(f"[Config] Regenerated API Key: {new_key}")
+    logger.info(f"[Config] Operator {operator['name']} regenerated API Key: {new_key}")
     return {"ok": True, "api_key": new_key}
 
 
 @app.get("/api/v1/serial/ports")
-async def get_serial_ports():
-    """List available COM ports."""
+async def get_serial_ports(operator: Dict = Depends(get_current_operator)):
+    """List available COM ports. Protected."""
     return list_serial_ports()
 
 
 @app.post("/api/v1/serial/connect")
-async def connect_serial(port: str = Query(...), baudrate: int = 115200):
-    """Connect USB serial worker to specified COM port."""
+async def connect_serial(port: str = Query(...), baudrate: int = 115200, operator: Dict = Depends(get_current_operator)):
+    """Connect USB serial worker to specified COM port. Protected."""
     global serial_worker
     if serial_worker:
         serial_worker.stop()
@@ -780,6 +942,7 @@ async def connect_serial(port: str = Query(...), baudrate: int = 115200):
         "baudrate": baudrate
     }
     config_manager.save_config(app_config)
+    logger.info(f"[Serial] Operator {operator['name']} connected serial port {port}")
     return {"ok": True, "port": port, "baudrate": baudrate, "connected": True}
 
 

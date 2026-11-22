@@ -1,0 +1,95 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="100%" height="100%">
+  <defs>
+    <!-- Background Midnight Navy Gradient -->
+    <linearGradient id="fpBgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#080e1e"/>
+      <stop offset="50%" stop-color="#0c182c"/>
+      <stop offset="100%" stop-color="#092540"/>
+    </linearGradient>
+
+    <!-- Glowing Cyan to Emerald Radar/Shield Accent -->
+    <linearGradient id="fpCyanEmerald" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="50%" stop-color="#06b6d4"/>
+      <stop offset="100%" stop-color="#10b981"/>
+    </linearGradient>
+
+    <!-- Hydro Wave Gradient 1 -->
+    <linearGradient id="fpWaveGrad1" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#0284c7" stop-opacity="0.9"/>
+      <stop offset="50%" stop-color="#0ea5e9" stop-opacity="0.95"/>
+      <stop offset="100%" stop-color="#06b6d4" stop-opacity="0.9"/>
+    </linearGradient>
+
+    <!-- Hydro Wave Gradient 2 (Front) -->
+    <linearGradient id="fpWaveGrad2" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#06b6d4"/>
+      <stop offset="60%" stop-color="#10b981"/>
+      <stop offset="100%" stop-color="#34d399"/>
+    </linearGradient>
+
+    <!-- Radial Glow for Radar Ping Core -->
+    <radialGradient id="fpRadarGlow" cx="50%" cy="42%" r="45%">
+      <stop offset="0%" stop-color="#06b6d4" stop-opacity="0.45"/>
+      <stop offset="60%" stop-color="#0284c7" stop-opacity="0.15"/>
+      <stop offset="100%" stop-color="#080e1e" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Shield Clip Path -->
+    <clipPath id="fpRoundedCard">
+      <rect width="512" height="512" rx="112" ry="112"/>
+    </clipPath>
+
+    <!-- Drop Shadow Filter -->
+    <filter id="fpGlowFilter" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="8" result="blur"/>
+      <feComposite in="SourceGraphic" in2="blur" operator="over"/>
+    </filter>
+  </defs>
+
+  <!-- Outer Rounded Canvas with Mask -->
+  <g clip-path="url(#fpRoundedCard)">
+    <!-- Base Background -->
+    <rect width="512" height="512" fill="url(#fpBgGrad)"/>
+
+    <!-- Ambient Center Radar Glow -->
+    <circle cx="256" cy="215" r="180" fill="url(#fpRadarGlow)"/>
+
+    <!-- Inner Ambient Subtle Grid / Elevation Ring -->
+    <circle cx="256" cy="215" r="160" stroke="#38bdf8" stroke-width="1.5" stroke-opacity="0.15" fill="none" stroke-dasharray="4 6"/>
+
+    <!-- Concentric Ultrasonic Radar Ping Arcs -->
+    <!-- Arc 3 (Outer) -->
+    <path d="M 126 175 A 150 150 0 0 1 386 175" fill="none" stroke="#38bdf8" stroke-width="6" stroke-linecap="round" stroke-opacity="0.75" filter="url(#fpGlowFilter)"/>
+    <!-- Arc 2 (Middle) -->
+    <path d="M 166 188 A 105 105 0 0 1 346 188" fill="none" stroke="#06b6d4" stroke-width="8" stroke-linecap="round" stroke-opacity="0.9"/>
+    <!-- Arc 1 (Inner) -->
+    <path d="M 206 200 A 60 60 0 0 1 306 200" fill="none" stroke="#10b981" stroke-width="9" stroke-linecap="round"/>
+
+    <!-- Radar Emitter Ping Pulse Core -->
+    <circle cx="256" cy="215" r="24" stroke="#38bdf8" stroke-width="3" stroke-opacity="0.5" fill="#082f49" fill-opacity="0.6"/>
+    <circle cx="256" cy="215" r="14" fill="#10b981"/>
+    <circle cx="256" cy="215" r="6" fill="#ffffff"/>
+
+    <!-- Water Waves (Hydro Level Surge Crests) -->
+    <!-- Back Wave -->
+    <path d="M -20 345 Q 110 315, 240 345 T 532 345 L 532 520 L -20 520 Z" fill="url(#fpWaveGrad1)"/>
+    <!-- Front Wave -->
+    <path d="M -20 380 Q 130 345, 270 380 T 532 375 L 532 520 L -20 520 Z" fill="url(#fpWaveGrad2)" fill-opacity="0.95"/>
+    <!-- Wave Crest Foam / Specular Line -->
+    <path d="M -20 380 Q 130 345, 270 380 T 532 375" fill="none" stroke="#e0f2fe" stroke-width="4.5" stroke-linecap="round" stroke-opacity="0.85"/>
+
+    <!-- IoT Sensor Depth Marker Ticks (Left & Right) -->
+    <line x1="42" y1="260" x2="62" y2="260" stroke="#38bdf8" stroke-width="3" stroke-linecap="round" stroke-opacity="0.5"/>
+    <line x1="42" y1="300" x2="72" y2="300" stroke="#38bdf8" stroke-width="3.5" stroke-linecap="round" stroke-opacity="0.7"/>
+    <line x1="42" y1="340" x2="62" y2="340" stroke="#38bdf8" stroke-width="3" stroke-linecap="round" stroke-opacity="0.5"/>
+
+    <line x1="470" y1="260" x2="450" y2="260" stroke="#38bdf8" stroke-width="3" stroke-linecap="round" stroke-opacity="0.5"/>
+    <line x1="470" y1="300" x2="440" y2="300" stroke="#38bdf8" stroke-width="3.5" stroke-linecap="round" stroke-opacity="0.7"/>
+    <line x1="470" y1="340" x2="450" y2="340" stroke="#38bdf8" stroke-width="3" stroke-linecap="round" stroke-opacity="0.5"/>
+  </g>
+
+  <!-- High-Gloss Glass Highlight Border -->
+  <rect x="2" y="2" width="508" height="508" rx="110" ry="110" fill="none" stroke="url(#fpCyanEmerald)" stroke-width="4" stroke-opacity="0.45"/>
+  <rect x="6" y="6" width="500" height="500" rx="106" ry="106" fill="none" stroke="#ffffff" stroke-width="1.5" stroke-opacity="0.2"/>
+</svg>

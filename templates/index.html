@@ -1,0 +1,1032 @@
+<!DOCTYPE html>
+<html lang="id" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>{{ app_name }} — Sistem Pemantauan & Peringatan Dini Banjir IoT</title>
+
+  <!-- PWA Metadata -->
+  <link rel="manifest" href="/static/manifest.json">
+  <meta name="theme-color" content="#060911">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+  <link rel="apple-touch-icon" href="/static/icon-192.png">
+
+  <!-- Google Fonts: Inter (UI) & JetBrains Mono (Telemetry Numbers) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+            mono: ['JetBrains Mono', 'ui-monospace', 'monospace']
+          },
+          colors: {
+            brand: {
+              50: '#f0f9ff',
+              400: '#38bdf8',
+              500: '#0ea5e9',
+              600: '#0284c7',
+              900: '#0c4a6e',
+            }
+          }
+        }
+      }
+    }
+  </script>
+
+  <!-- Chart.js CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+
+  <style>
+    /* Industrial Refined Dark Glassmorphism */
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background-color: #060911;
+      color: #f1f5f9;
+    }
+
+    .font-mono, .tabular-nums {
+      font-family: 'JetBrains Mono', monospace;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .glass-card {
+      background: rgba(15, 23, 42, 0.58);
+      backdrop-filter: blur(16px) saturate(160%);
+      -webkit-backdrop-filter: blur(16px) saturate(160%);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.45), inset 0 1px 0 0 rgba(255, 255, 255, 0.10);
+      transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease;
+    }
+    .glass-card:hover {
+      border-color: rgba(255, 255, 255, 0.15);
+      box-shadow: 0 12px 36px 0 rgba(0, 0, 0, 0.55), inset 0 1px 0 0 rgba(255, 255, 255, 0.16);
+    }
+    .glass-nav {
+      background: rgba(6, 9, 17, 0.80);
+      backdrop-filter: blur(20px) saturate(160%);
+      -webkit-backdrop-filter: blur(20px) saturate(160%);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      box-shadow: 0 4px 20px 0 rgba(0, 0, 0, 0.4), inset 0 -1px 0 0 rgba(255, 255, 255, 0.04);
+    }
+    .glass-modal {
+      background: rgba(10, 15, 28, 0.92);
+      backdrop-filter: blur(24px) saturate(170%);
+      -webkit-backdrop-filter: blur(24px) saturate(170%);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      box-shadow: 0 25px 60px -15px rgba(0, 0, 0, 0.85), inset 0 1px 0 0 rgba(255, 255, 255, 0.14);
+    }
+    .glass-input {
+      background: rgba(8, 14, 26, 0.75);
+      border: 1px solid rgba(255, 255, 255, 0.10);
+      box-shadow: inset 0 2px 4px 0 rgba(0, 0, 0, 0.35);
+      transition: border-color 0.2s ease, box-shadow 0.2s ease;
+    }
+    .glass-input:focus {
+      border-color: rgba(56, 189, 248, 0.65);
+      box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.20), inset 0 2px 4px 0 rgba(0, 0, 0, 0.35);
+    }
+
+    /* Custom Glossy Range Sliders */
+    input[type=range] {
+      -webkit-appearance: none;
+      background: rgba(2, 6, 23, 0.8);
+      border-radius: 9999px;
+      height: 6px;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+    }
+    input[type=range]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      height: 18px;
+      width: 18px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #38bdf8, #06b6d4);
+      cursor: pointer;
+      box-shadow: 0 0 10px rgba(6, 182, 212, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+      border: 1.5px solid #ffffff;
+      transition: transform 0.15s ease;
+    }
+    input[type=range]::-webkit-slider-thumb:hover {
+      transform: scale(1.15);
+    }
+
+    @keyframes pulseGlowRed {
+      0%, 100% { box-shadow: 0 0 35px rgba(220, 38, 38, 0.5); }
+      50% { box-shadow: 0 0 75px rgba(239, 68, 68, 0.9); }
+    }
+    .alarm-glow {
+      animation: pulseGlowRed 1.4s infinite ease-in-out;
+    }
+
+    /* Hide scrollbars for clean mobile appearance */
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+  </style>
+
+  <script>
+    window.API_KEY = "{{ api_key }}";
+    window.VAPID_PUBLIC_KEY = "{{ vapid_public_key }}";
+  </script>
+</head>
+<body class="bg-[#060911] text-slate-100 min-h-screen flex flex-col font-sans antialiased selection:bg-cyan-500 selection:text-white pb-20 md:pb-6 relative overflow-x-hidden">
+
+  <!-- Floating Toast Notification Stack -->
+  <div id="toast-container" class="fixed top-4 right-4 z-[9999] flex flex-col space-y-2 pointer-events-none max-w-sm w-full px-3 sm:px-0"></div>
+
+  <!-- Ambient Radial Mesh Glows (Subtle Background Lighting) -->
+  <div class="fixed inset-0 overflow-hidden pointer-events-none z-0">
+    <div class="absolute -top-32 -left-32 w-96 h-96 bg-cyan-500/10 rounded-full blur-[140px]"></div>
+    <div class="absolute top-1/4 -right-32 w-[30rem] h-[30rem] bg-indigo-600/10 rounded-full blur-[160px]"></div>
+    <div class="absolute -bottom-32 left-1/3 w-[32rem] h-[32rem] bg-teal-500/8 rounded-full blur-[170px]"></div>
+    <div class="absolute top-2/3 right-1/4 w-80 h-80 bg-sky-500/8 rounded-full blur-[120px]"></div>
+  </div>
+
+  <!-- Top Global Header -->
+  <header class="glass-nav sticky top-0 z-40 px-4 py-3">
+    <div class="max-w-7xl mx-auto flex items-center justify-between relative z-10">
+      
+      <!-- App Brand & Custom Vector Logo -->
+      <div class="flex items-center space-x-3">
+        <div class="relative w-10 h-10 rounded-2xl overflow-hidden p-0.5 shadow-lg shadow-cyan-500/20 group border border-cyan-400/30 bg-slate-900/80">
+          <img src="/static/favicon.svg" alt="FloodPing Logo" class="w-full h-full object-contain filter drop-shadow hover:scale-105 transition-transform duration-300">
+        </div>
+        <div>
+          <div class="flex items-center space-x-2">
+            <h1 class="text-base font-extrabold tracking-tight text-white">FloodPing<span class="text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 to-emerald-400 font-black">-Py</span></h1>
+            <span class="flex items-center space-x-1.5 px-2.5 py-0.5 rounded-full bg-slate-900/80 border border-white/10 text-[10px] text-slate-300 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.08)]">
+              <span id="ws-status-badge" class="w-2 h-2 rounded-full bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.8)]"></span>
+              <span class="font-semibold tracking-wide">100% SELF-HOSTED</span>
+            </span>
+          </div>
+          <p class="text-[11px] text-slate-400">IoT Early-Warning Telemetry • ESP32-C3</p>
+        </div>
+      </div>
+
+      <!-- Live Weather & Desktop Nav -->
+      <div class="flex items-center space-x-3">
+        <!-- Weather Mini Pill -->
+        <div id="header-weather-pill" class="hidden sm:flex items-center space-x-2 px-3.5 py-1.5 rounded-full bg-slate-900/60 border border-white/10 text-xs shadow-[inset_0_1px_0_0_rgba(255,255,255,0.08)]">
+          <i data-lucide="cloud-rain" class="w-4 h-4 text-cyan-400 stroke-[1.75]"></i>
+          <div>
+            <span id="weather-temp" class="font-bold text-slate-200 tabular-nums">--°C</span>
+            <span id="weather-condition" class="text-slate-400 ml-1">Memuat cuaca...</span>
+          </div>
+        </div>
+
+        <!-- Desktop Navigation Tabs -->
+        <nav class="hidden md:flex items-center space-x-1 bg-slate-950/60 p-1 rounded-xl border border-white/10 text-xs font-semibold shadow-[inset_0_1px_0_0_rgba(255,255,255,0.08)]">
+          <button data-nav-target="dashboard" class="px-3.5 py-1.5 rounded-lg text-slate-400 hover:text-slate-200 transition-all flex items-center space-x-1.5 border border-transparent focus:outline-none">
+            <i data-lucide="layout-dashboard" class="w-3.5 h-3.5 stroke-[1.75]"></i>
+            <span>Dashboard</span>
+          </button>
+          <button data-nav-target="posts" class="px-3.5 py-1.5 rounded-lg text-slate-400 hover:text-slate-200 transition-all flex items-center space-x-1.5 border border-transparent focus:outline-none">
+            <i data-lucide="radio-tower" class="w-3.5 h-3.5 stroke-[1.75]"></i>
+            <span>Daftar Pos</span>
+          </button>
+          <button data-nav-target="log" class="px-3.5 py-1.5 rounded-lg text-slate-400 hover:text-slate-200 transition-all flex items-center space-x-1.5 border border-transparent focus:outline-none">
+            <i data-lucide="scroll-text" class="w-3.5 h-3.5 stroke-[1.75]"></i>
+            <span>Log Telemetri</span>
+          </button>
+          <button data-nav-target="settings" class="px-3.5 py-1.5 rounded-lg text-slate-400 hover:text-slate-200 transition-all flex items-center space-x-1.5 border border-transparent focus:outline-none">
+            <i data-lucide="sliders" class="w-3.5 h-3.5 stroke-[1.75]"></i>
+            <span>Pengaturan</span>
+          </button>
+        </nav>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Container -->
+  <main class="flex-1 max-w-7xl w-full mx-auto p-4 md:p-5 space-y-5 relative z-10">
+
+    <!-- VIEW 1: DASHBOARD (100% Focused on Live Monitoring) -->
+    <div id="view-dashboard" class="app-view space-y-5">
+
+      <!-- TOP COMPACT KPI BAR (4 Mini Glass Pills) -->
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <!-- KPI 1: Pos Aktif -->
+        <div class="glass-card p-3 rounded-2xl flex items-center space-x-3">
+          <div class="p-2.5 rounded-xl bg-cyan-500/10 border border-cyan-500/20 text-cyan-400 shrink-0">
+            <i data-lucide="radio-tower" class="w-4 h-4 stroke-[1.75]"></i>
+          </div>
+          <div class="min-w-0 flex-1">
+            <div class="text-[10px] text-slate-400 font-bold uppercase tracking-wider">POS AKTIF</div>
+            <div class="flex items-baseline space-x-1.5">
+              <span id="kpi-active-posts" class="text-sm sm:text-base font-black text-white font-mono tabular-nums">--/--</span>
+              <span id="kpi-active-sub" class="text-[10px] text-emerald-400 font-semibold">Online</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- KPI 2: Status Global -->
+        <div class="glass-card p-3 rounded-2xl flex items-center space-x-3">
+          <div id="kpi-status-icon-wrap" class="p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 shrink-0">
+            <i id="kpi-status-icon" data-lucide="shield-check" class="w-4 h-4 stroke-[1.75]"></i>
+          </div>
+          <div class="min-w-0 flex-1">
+            <div class="text-[10px] text-slate-400 font-bold uppercase tracking-wider">STATUS GLOBAL</div>
+            <div id="kpi-global-status" class="text-sm sm:text-base font-black text-emerald-400 tracking-tight">AMAN</div>
+          </div>
+        </div>
+
+        <!-- KPI 3: Cuaca Lokal -->
+        <div class="glass-card p-3 rounded-2xl flex items-center space-x-3">
+          <div class="p-2.5 rounded-xl bg-blue-500/10 border border-blue-500/20 text-blue-400 shrink-0">
+            <i data-lucide="cloud-sun" class="w-4 h-4 stroke-[1.75]"></i>
+          </div>
+          <div class="min-w-0 flex-1">
+            <div class="text-[10px] text-slate-400 font-bold uppercase tracking-wider">CUACA LOKAL</div>
+            <div class="text-xs sm:text-sm font-bold text-slate-200 truncate">
+              <span id="kpi-weather-temp" class="font-mono tabular-nums">--°C</span>
+              <span id="kpi-weather-cond" class="text-slate-400 font-normal ml-1">Memuat...</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- KPI 4: Status WebSocket -->
+        <div class="glass-card p-3 rounded-2xl flex items-center space-x-3">
+          <div class="p-2.5 rounded-xl bg-teal-500/10 border border-teal-500/20 text-teal-400 shrink-0">
+            <i data-lucide="activity" class="w-4 h-4 stroke-[1.75]"></i>
+          </div>
+          <div class="min-w-0 flex-1">
+            <div class="text-[10px] text-slate-400 font-bold uppercase tracking-wider">STREAM TELEMETRI</div>
+            <div class="flex items-center space-x-1.5">
+              <span id="kpi-stream-dot" class="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.8)] animate-pulse"></span>
+              <span id="kpi-stream-status" class="text-xs sm:text-sm font-bold text-slate-200">Real-Time (WS)</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- All-Stations Overview Strip -->
+      <div class="space-y-2">
+        <div class="flex items-center justify-between text-xs text-slate-400 font-semibold px-1">
+          <span class="flex items-center space-x-1.5">
+            <i data-lucide="layers" class="w-3.5 h-3.5 text-cyan-400 stroke-[1.75]"></i>
+            <span class="uppercase tracking-wider">POS PEMANTAUAN</span>
+          </span>
+          <span class="text-[11px] text-cyan-400/90 font-medium">Ketuk pos untuk melihat telemetri</span>
+        </div>
+        <div id="overview-stations-strip" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+          <!-- Rendered dynamically by app.js -->
+        </div>
+      </div>
+
+      <!-- Selected Post Hero Banner -->
+      <div class="glass-card relative overflow-hidden rounded-2xl p-5 md:p-6 shadow-2xl">
+        <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div class="space-y-1.5">
+            <div class="flex items-center space-x-2">
+              <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 tracking-wide uppercase">POS TERPILIH</span>
+              <span id="hero-station-sub" class="text-xs text-slate-400">Memuat data stasiun...</span>
+            </div>
+            <h2 id="hero-station-title" class="text-xl md:text-2xl font-black text-white tracking-tight">Memuat...</h2>
+          </div>
+
+          <!-- Hero Status Badge -->
+          <div class="flex items-center space-x-3">
+            <div id="hero-status-badge" class="inline-flex items-center space-x-2 px-4 py-2 rounded-full border text-sm font-extrabold bg-emerald-500/20 text-emerald-400 border-emerald-500/40">
+              <span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
+              <span>STATUS: AMAN</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- River Capacity Gauge with Waspada & Bahaya Markers -->
+        <div class="mt-5 pt-4 border-t border-white/10 space-y-2">
+          <div class="flex justify-between text-xs text-slate-400 font-medium">
+            <span id="metric-water-pct" class="tabular-nums">0% dari kapasitas sensor (150 cm)</span>
+            <div class="flex items-center space-x-3 text-[11px] font-semibold">
+              <span class="flex items-center space-x-1 text-amber-400"><span class="w-1.5 h-1.5 rounded-full bg-amber-400"></span><span id="marker-lbl-waspada">Waspada: 30cm</span></span>
+              <span class="flex items-center space-x-1 text-rose-400"><span class="w-1.5 h-1.5 rounded-full bg-rose-500"></span><span id="marker-lbl-bahaya">Bahaya: 60cm</span></span>
+            </div>
+          </div>
+          <div class="relative w-full h-3 rounded-full bg-slate-950/80 border border-white/10 overflow-hidden shadow-inner">
+            <div id="metric-water-bar" class="h-full rounded-full bg-cyan-500 transition-all duration-500" style="width: 0%;"></div>
+            <div id="bar-marker-waspada" class="absolute top-0 bottom-0 w-0.5 bg-amber-400/80 z-10" style="left: 20%;" title="Batas Waspada"></div>
+            <div id="bar-marker-bahaya" class="absolute top-0 bottom-0 w-0.5 bg-rose-500/90 z-10" style="left: 40%;" title="Batas Bahaya"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Telemetry Cards Grid -->
+      <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+
+        <!-- Water Height Card -->
+        <div class="glass-card md:col-span-2 p-5 rounded-2xl relative overflow-hidden flex flex-col justify-between">
+          <div class="flex items-start justify-between">
+            <div>
+              <div class="flex items-center space-x-1.5 text-xs font-bold text-cyan-400 tracking-wide uppercase">
+                <i data-lucide="ruler" class="w-4 h-4 stroke-[1.75]"></i>
+                <span>KETINGGIAN AIR SUNGAI</span>
+              </div>
+              <div class="mt-3 flex items-baseline space-x-2">
+                <span id="metric-water-level" class="text-4xl md:text-5xl font-black text-white font-mono tabular-nums">0.0</span>
+                <span class="text-lg font-bold text-slate-400">cm</span>
+              </div>
+            </div>
+            <span id="metric-ultrasonic-badge" class="px-2.5 py-1 rounded-full text-xs font-bold bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 flex items-center space-x-1">
+              <i data-lucide="radio" class="w-3.5 h-3.5 stroke-[1.75]"></i>
+              <span>Ultrasonik Aktif</span>
+            </span>
+          </div>
+
+          <div class="mt-4 pt-3 border-t border-white/10 flex items-center justify-between text-[11px] text-slate-400 font-medium">
+            <span id="metric-water-subthreshold">Ambang Waspada: 30 cm • Bahaya: 60 cm</span>
+            <span class="text-cyan-400 font-medium">Sensor HC-SR04</span>
+          </div>
+        </div>
+
+        <!-- Rain Intensity Card -->
+        <div class="glass-card p-5 rounded-2xl flex flex-col justify-between">
+          <div>
+            <div class="flex items-center space-x-1.5 text-xs font-bold text-blue-400 tracking-wide uppercase">
+              <i data-lucide="cloud-drizzle" class="w-4 h-4 stroke-[1.75]"></i>
+              <span>SENSOR HUJAN</span>
+            </div>
+            <div class="mt-3 flex items-baseline space-x-2">
+              <span id="metric-rain-percent" class="text-3xl md:text-4xl font-black text-white font-mono tabular-nums">0</span>
+              <span class="text-base font-bold text-slate-400">%</span>
+            </div>
+            <div id="metric-rain-status" class="mt-1 text-xs font-semibold text-slate-300">Tidak Ada Hujan</div>
+          </div>
+          <div class="pt-3 border-t border-white/10 text-[11px] text-slate-400 flex items-center justify-between">
+            <span>Validasi Tetesan:</span>
+            <span id="metric-rain-valid" class="text-emerald-400 font-bold flex items-center space-x-1">
+              <i data-lucide="check" class="w-3 h-3 stroke-[2]"></i>
+              <span>Valid</span>
+            </span>
+          </div>
+        </div>
+
+        <!-- Climate Temperature & Humidity Card -->
+        <div class="glass-card p-5 rounded-2xl flex flex-col justify-between">
+          <div>
+            <div class="flex items-center space-x-1.5 text-xs font-bold text-amber-400 tracking-wide uppercase">
+              <i data-lucide="thermometer" class="w-4 h-4 stroke-[1.75]"></i>
+              <span>SUHU & KELEMBAPAN</span>
+            </div>
+            <div class="mt-3 grid grid-cols-2 gap-2">
+              <div>
+                <div class="text-[10px] text-slate-400 font-medium">SUHU UDARA</div>
+                <div class="text-2xl font-bold font-mono text-white tabular-nums"><span id="metric-temperature">28.5</span><span class="text-sm font-normal text-slate-400">°C</span></div>
+              </div>
+              <div>
+                <div class="text-[10px] text-slate-400 font-medium">KELEMBAPAN</div>
+                <div class="text-2xl font-bold font-mono text-white tabular-nums"><span id="metric-humidity">78</span><span class="text-sm font-normal text-slate-400">%</span></div>
+              </div>
+            </div>
+          </div>
+          <div class="pt-3 border-t border-white/10 text-[11px] text-slate-400 flex items-center justify-between">
+            <span>Diperbarui:</span>
+            <span id="metric-last-updated" class="font-mono text-slate-400 text-[10px] tabular-nums">--:--:--</span>
+          </div>
+        </div>
+
+      </div>
+
+      <!-- BOTTOM SPLIT ROW: Live Chart (2/3) + Recent Alerts Mini-Feed (1/3) -->
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
+
+        <!-- Real-Time Water Level Chart (Chart.js) -->
+        <div class="lg:col-span-2 glass-card p-5 rounded-2xl space-y-3 flex flex-col justify-between">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div class="flex items-center space-x-2">
+              <i data-lucide="activity" class="w-4 h-4 text-cyan-400 stroke-[1.75]"></i>
+              <h3 class="text-sm font-extrabold text-slate-100">Grafik Ketinggian Air Real-Time (Live Telemetry Stream)</h3>
+            </div>
+            <div class="flex items-center space-x-3 text-xs text-slate-400 font-medium">
+              <div class="flex items-center space-x-1.5">
+                <span class="w-2 h-2 rounded-full bg-cyan-400"></span>
+                <span>Air (cm)</span>
+              </div>
+              <div class="flex items-center space-x-1.5">
+                <span class="w-2 h-2 rounded-full bg-amber-500"></span>
+                <span>Waspada</span>
+              </div>
+              <div class="flex items-center space-x-1.5">
+                <span class="w-2 h-2 rounded-full bg-red-500"></span>
+                <span>Bahaya</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Canvas Container with Responsive Height -->
+          <div class="relative w-full h-64 md:h-72">
+            <canvas id="telemetry-chart"></canvas>
+          </div>
+        </div>
+
+        <!-- Recent Alerts Mini-Feed (1/3) -->
+        <div class="lg:col-span-1 glass-card p-5 rounded-2xl space-y-3 flex flex-col justify-between">
+          <div>
+            <div class="flex items-center justify-between pb-2.5 border-b border-white/10">
+              <div class="flex items-center space-x-2">
+                <i data-lucide="bell" class="w-4 h-4 text-amber-400 stroke-[1.75]"></i>
+                <h3 class="text-sm font-extrabold text-slate-100">Aktivitas & Peringatan</h3>
+              </div>
+              <span class="text-[10px] font-semibold text-slate-400">Terbaru</span>
+            </div>
+
+            <!-- Mini Feed Container -->
+            <div id="dashboard-recent-alerts" class="space-y-2 mt-3 overflow-y-auto max-h-60 pr-1">
+              <div class="text-xs text-slate-500 text-center py-6">Memuat aktivitas peringatan...</div>
+            </div>
+          </div>
+
+          <div class="pt-3 border-t border-white/10">
+            <button onclick="switchView('log')" class="w-full py-2 rounded-xl bg-slate-900/80 hover:bg-slate-800 text-xs font-bold text-cyan-400 border border-white/10 transition-all flex items-center justify-center space-x-1.5">
+              <span>Buka Seluruh Riwayat Log</span>
+              <i data-lucide="arrow-right" class="w-3.5 h-3.5 stroke-[2]"></i>
+            </button>
+          </div>
+        </div>
+
+      </div>
+
+      <!-- Live Open-Meteo Weather Detailed Card -->
+      <div class="glass-card p-4 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+        <div class="flex items-center space-x-3">
+          <div class="p-2 rounded-xl bg-cyan-500/10 border border-cyan-500/20 text-cyan-400">
+            <i data-lucide="cloud-sun" class="w-5 h-5 stroke-[1.75]"></i>
+          </div>
+          <div>
+            <div class="font-bold text-slate-200">Kondisi Cuaca Wilayah Pemantauan (Open-Meteo)</div>
+            <div id="weather-time" class="text-slate-400 text-[11px]">Koordinat: lat -6.42, lon 106.73 • Diperbarui tiap 10 menit</div>
+          </div>
+        </div>
+        <div id="weather-precip" class="text-slate-300 font-mono text-[11px] bg-slate-950/70 px-3 py-1.5 rounded-xl border border-white/10 shadow-inner tabular-nums">
+          Memuat data radar meteorologi...
+        </div>
+      </div>
+
+    </div>
+
+    <!-- VIEW 2: DAFTAR POS (STATIONS VIEW) -->
+    <div id="view-posts" class="app-view hidden space-y-4">
+      <div class="flex items-center justify-between">
+        <div>
+          <h2 class="text-lg font-black text-white">Daftar Pos Pemantauan Banjir</h2>
+          <p class="text-xs text-slate-400">Arsitektur multi-pos: Node Hardware ESP32 & Node Simulasi Realistis</p>
+        </div>
+        <button onclick="renderPostsList()" class="px-3 py-1.5 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-xs font-semibold text-slate-300 border border-white/10 flex items-center space-x-1.5 transition-all">
+          <i data-lucide="refresh-cw" class="w-3.5 h-3.5 stroke-[1.75]"></i>
+          <span>Segarkan</span>
+        </button>
+      </div>
+
+      <div id="posts-list-cards" class="grid grid-cols-1 gap-4">
+        <!-- Rendered dynamically by app.js -->
+      </div>
+    </div>
+
+    <!-- VIEW 3: LOG TELEMETRI -->
+    <div id="view-log" class="app-view hidden space-y-4">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h2 class="text-lg font-black text-white">Riwayat Log Telemetri</h2>
+          <p class="text-xs text-slate-400">Data sensor tersimpan di SQLite (floodping.db)</p>
+        </div>
+
+        <!-- Filters -->
+        <div class="flex flex-wrap items-center gap-2">
+          <select id="log-filter-device" onchange="fetchLogs()" class="glass-input text-xs text-slate-300 rounded-xl px-3 py-1.5 focus:outline-none">
+            <option value="">Semua Pos</option>
+          </select>
+          <select id="log-filter-status" onchange="fetchLogs()" class="glass-input text-xs text-slate-300 rounded-xl px-3 py-1.5 focus:outline-none">
+            <option value="">Semua Status</option>
+            <option value="AMAN">AMAN</option>
+            <option value="SIAGA">SIAGA</option>
+            <option value="WASPADA">WASPADA</option>
+            <option value="BAHAYA">BAHAYA</option>
+          </select>
+          <button onclick="fetchLogs()" class="p-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-300 border border-white/10 transition-all">
+            <i data-lucide="refresh-cw" class="w-3.5 h-3.5 stroke-[1.75]"></i>
+          </button>
+        </div>
+      </div>
+
+      <!-- Log Table -->
+      <div class="glass-card rounded-2xl overflow-hidden shadow-2xl">
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse">
+            <thead>
+              <tr class="border-b border-white/10 bg-slate-950/80 text-[11px] font-extrabold text-slate-400 uppercase tracking-wider">
+                <th class="p-3.5">Waktu (WIB)</th>
+                <th class="p-3.5">ID Pos</th>
+                <th class="p-3.5">Tinggi Air</th>
+                <th class="p-3.5">Hujan</th>
+                <th class="p-3.5">Suhu / Lembap</th>
+                <th class="p-3.5">Status</th>
+              </tr>
+            </thead>
+            <tbody id="log-table-body" class="divide-y divide-white/5">
+              <tr>
+                <td colspan="6" class="p-4 text-center text-slate-500 text-xs">Memuat log telemetri...</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- VIEW 4: PENGATURAN & ESP32 CONFIG (Organized into 4 Clean Sub-Tabs) -->
+    <div id="view-settings" class="app-view hidden space-y-5">
+      <div>
+        <h2 class="text-lg font-black text-white">Pengaturan & Konfigurasi Sistem</h2>
+        <p class="text-xs text-slate-400">Kelola pos pemantauan, skenario simulasi alarm, Web Push PWA, dan firmware ESP32</p>
+      </div>
+
+      <!-- Segmented Sub-Tab Bar -->
+      <div class="flex items-center space-x-1.5 bg-slate-950/70 p-1.5 rounded-2xl border border-white/10 overflow-x-auto no-scrollbar text-xs font-bold shadow-inner">
+        <button onclick="switchSettingsTab('general')" data-settings-tab="general" class="settings-tab-btn flex items-center space-x-2 px-4 py-2 rounded-xl transition-all focus:outline-none whitespace-nowrap bg-cyan-500/15 text-cyan-400 border border-cyan-500/30 shadow-sm">
+          <i data-lucide="bell-ring" class="w-4 h-4 stroke-[1.75]"></i>
+          <span>Umum & Notifikasi</span>
+        </button>
+        <button onclick="switchSettingsTab('posts')" data-settings-tab="posts" class="settings-tab-btn flex items-center space-x-2 px-4 py-2 rounded-xl transition-all focus:outline-none whitespace-nowrap text-slate-400 hover:text-slate-200 border border-transparent">
+          <i data-lucide="radio-tower" class="w-4 h-4 stroke-[1.75]"></i>
+          <span>Manajemen Pos</span>
+        </button>
+        <button onclick="switchSettingsTab('simulator')" data-settings-tab="simulator" class="settings-tab-btn flex items-center space-x-2 px-4 py-2 rounded-xl transition-all focus:outline-none whitespace-nowrap text-slate-400 hover:text-slate-200 border border-transparent">
+          <i data-lucide="flask-conical" class="w-4 h-4 stroke-[1.75]"></i>
+          <span>Simulator & Uji Alarm</span>
+        </button>
+        <button onclick="switchSettingsTab('hardware')" data-settings-tab="hardware" class="settings-tab-btn flex items-center space-x-2 px-4 py-2 rounded-xl transition-all focus:outline-none whitespace-nowrap text-slate-400 hover:text-slate-200 border border-transparent">
+          <i data-lucide="cpu" class="w-4 h-4 stroke-[1.75]"></i>
+          <span>Perangkat & API</span>
+        </button>
+      </div>
+
+      <!-- SUBTAB 1: UMUM & NOTIFIKASI -->
+      <div id="settings-subtab-general" class="settings-subtab-panel space-y-4">
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+
+          <!-- Web Push PWA & Alert Configuration -->
+          <div class="glass-card p-5 rounded-2xl space-y-4">
+            <div class="flex items-center justify-between">
+              <div class="flex items-center space-x-2">
+                <i data-lucide="bell-ring" class="w-5 h-5 text-amber-400 stroke-[1.75]"></i>
+                <h3 class="font-extrabold text-white text-sm">Lock-Screen Web Push Notifications</h3>
+              </div>
+              <span id="push-status-badge" class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-slate-800 text-slate-400 border border-white/10">
+                Memeriksa...
+              </span>
+            </div>
+
+            <p class="text-xs text-slate-300 leading-relaxed">
+              Menerima peringatan siaga hujan (<span class="text-cyan-400 font-semibold">Single Notification</span>) dan alarm bahaya banjir berulang tiap 7 detik (<span class="text-red-400 font-bold">Call-Style Burst Alert</span>) langsung di layar kunci ponsel Anda.
+            </p>
+
+            <div class="flex flex-wrap items-center gap-2 pt-2">
+              <button id="btn-push-toggle" onclick="subscribePushNotification()" class="px-4 py-2 rounded-xl bg-gradient-to-r from-cyan-600 to-sky-600 hover:from-cyan-500 hover:to-sky-500 text-white text-xs font-bold transition-all flex items-center space-x-1.5 shadow-md shadow-cyan-600/30">
+                <i data-lucide="bell" class="w-4 h-4 stroke-[1.75]"></i>
+                <span>Aktifkan Push Notification</span>
+              </button>
+              <button onclick="sendTestPush()" class="px-3.5 py-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-300 text-xs font-semibold border border-white/10 transition-all flex items-center space-x-1.5">
+                <i data-lucide="send" class="w-3.5 h-3.5 stroke-[1.75]"></i>
+                <span>Uji Push (Test)</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Threshold Configuration -->
+          <div class="glass-card p-5 rounded-2xl space-y-4">
+            <div class="flex items-center space-x-2">
+              <i data-lucide="sliders-horizontal" class="w-5 h-5 text-emerald-400 stroke-[1.75]"></i>
+              <h3 class="font-extrabold text-white text-sm">Ambang Batas Peringatan Air Global</h3>
+            </div>
+
+            <form onsubmit="saveThresholds(event)" class="space-y-3">
+              <div class="grid grid-cols-2 gap-3 text-xs">
+                <div>
+                  <label class="block text-slate-400 font-semibold mb-1">Batas Waspada (cm)</label>
+                  <input id="setting-th-waspada" type="number" step="0.5" class="glass-input w-full rounded-xl px-3 py-2 text-white font-mono focus:outline-none tabular-nums">
+                </div>
+                <div>
+                  <label class="block text-slate-400 font-semibold mb-1">Batas Bahaya (cm)</label>
+                  <input id="setting-th-bahaya" type="number" step="0.5" class="glass-input w-full rounded-xl px-3 py-2 text-white font-mono focus:outline-none tabular-nums">
+                </div>
+                <div>
+                  <label class="block text-slate-400 font-semibold mb-1">Batas Siaga Hujan (%)</label>
+                  <input id="setting-th-rain" type="number" step="1" class="glass-input w-full rounded-xl px-3 py-2 text-white font-mono focus:outline-none tabular-nums">
+                </div>
+                <div>
+                  <label class="block text-slate-400 font-semibold mb-1">Tinggi Sensor d0 (cm)</label>
+                  <input id="setting-th-d0" type="number" step="1" class="glass-input w-full rounded-xl px-3 py-2 text-white font-mono focus:outline-none tabular-nums">
+                </div>
+              </div>
+
+              <button type="submit" class="w-full py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-xs font-bold transition-all shadow-md shadow-emerald-600/30">
+                Simpan & Sinkronkan Ambang Batas
+              </button>
+            </form>
+          </div>
+
+        </div>
+      </div>
+
+      <!-- SUBTAB 2: MANAJEMEN POS -->
+      <div id="settings-subtab-posts" class="settings-subtab-panel hidden space-y-4">
+        <div class="glass-card p-5 rounded-2xl space-y-4">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div class="flex items-center space-x-2.5">
+              <div class="p-2.5 rounded-xl bg-cyan-500/10 border border-cyan-500/25 text-cyan-400">
+                <i data-lucide="radio-tower" class="w-5 h-5 stroke-[1.75]"></i>
+              </div>
+              <div>
+                <h3 class="font-extrabold text-white text-base tracking-tight">Manajemen Pos Pemantauan</h3>
+                <p class="text-xs text-slate-400">Konfigurasi live pos, ganti mode LIVE ESP32 vs DUMMY, dan fine-tuning baseline simulasi.</p>
+              </div>
+            </div>
+            <button onclick="openAddPostModal()" class="px-4 py-2 rounded-xl bg-gradient-to-r from-sky-500 to-cyan-500 hover:from-sky-400 hover:to-cyan-400 text-white text-xs font-bold transition-all flex items-center justify-center space-x-1.5 shadow-lg shadow-cyan-500/25">
+              <i data-lucide="plus-circle" class="w-4 h-4 stroke-[1.75]"></i>
+              <span>Tambah Pos Baru</span>
+            </button>
+          </div>
+
+          <!-- Dynamic Post Cards List in Settings -->
+          <div id="settings-posts-list" class="grid grid-cols-1 gap-4 pt-2">
+            <!-- Populated by app.js -->
+          </div>
+        </div>
+      </div>
+
+      <!-- SUBTAB 3: SIMULATOR & UJI ALARM -->
+      <div id="settings-subtab-simulator" class="settings-subtab-panel hidden space-y-4">
+        <!-- Simulator Sandbox Card -->
+        <div class="glass-card p-5 rounded-2xl space-y-4 border border-purple-500/20">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div class="flex items-center space-x-2.5">
+              <div class="p-2.5 rounded-xl bg-purple-500/10 border border-purple-500/20 text-purple-400">
+                <i data-lucide="flask-conical" class="w-5 h-5 stroke-[1.75]"></i>
+              </div>
+              <div>
+                <h3 class="font-extrabold text-white text-base tracking-tight">Simulator Skenario Darurat</h3>
+                <p class="text-xs text-slate-400">Uji respons sistem, transisi status, dan notifikasi lock-screen secara langsung.</p>
+              </div>
+            </div>
+
+            <!-- Target Station Selector -->
+            <div class="flex items-center space-x-2">
+              <label class="text-xs text-slate-400 font-medium">Target Pos:</label>
+              <select id="sim-target-device" class="glass-input text-xs text-slate-200 rounded-xl px-3 py-1.5 focus:outline-none font-medium">
+                <option value="POS-01">POS-01 (Jembatan Utama)</option>
+                <option value="POS-02">POS-02 (Pamulang)</option>
+                <option value="POS-03">POS-03 (Parung)</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- Skenario Quick Trigger Buttons -->
+          <div class="grid grid-cols-2 sm:grid-cols-5 gap-2.5 pt-1">
+            <button onclick="triggerSimulationSettings('AMAN')" class="px-3.5 py-2.5 rounded-xl text-xs font-semibold bg-emerald-950/40 text-emerald-300 border border-emerald-500/30 hover:bg-emerald-900/50 hover:border-emerald-500/50 transition-all flex items-center justify-center space-x-2">
+              <i data-lucide="shield-check" class="w-4 h-4 text-emerald-400 stroke-[1.75]"></i>
+              <span>Aman (Normal)</span>
+            </button>
+            <button onclick="triggerSimulationSettings('SIAGA')" class="px-3.5 py-2.5 rounded-xl text-xs font-semibold bg-blue-950/40 text-blue-300 border border-blue-500/30 hover:bg-blue-900/50 hover:border-blue-500/50 transition-all flex items-center justify-center space-x-2">
+              <i data-lucide="cloud-rain" class="w-4 h-4 text-blue-400 stroke-[1.75]"></i>
+              <span>Siaga (Hujan)</span>
+            </button>
+            <button onclick="triggerSimulationSettings('WASPADA')" class="px-3.5 py-2.5 rounded-xl text-xs font-semibold bg-amber-950/40 text-amber-300 border border-amber-500/30 hover:bg-amber-900/50 hover:border-amber-500/50 transition-all flex items-center justify-center space-x-2">
+              <i data-lucide="alert-circle" class="w-4 h-4 text-amber-400 stroke-[1.75]"></i>
+              <span>Waspada</span>
+            </button>
+            <button onclick="triggerSimulationSettings('BAHAYA')" class="px-3.5 py-2.5 rounded-xl text-xs font-semibold bg-red-950/40 text-red-300 border border-red-500/30 hover:bg-red-900/50 hover:border-red-500/50 transition-all flex items-center justify-center space-x-2">
+              <i data-lucide="triangle-alert" class="w-4 h-4 text-red-400 stroke-[1.75]"></i>
+              <span>Bahaya (Alarm)</span>
+            </button>
+            <button onclick="triggerSimulationSettings('AUTO')" class="col-span-2 sm:col-span-1 px-3.5 py-2.5 rounded-xl text-xs font-semibold bg-slate-800/60 text-slate-300 border border-white/10 hover:bg-slate-700/60 transition-all flex items-center justify-center space-x-2">
+              <i data-lucide="rotate-ccw" class="w-4 h-4 text-slate-400 stroke-[1.75]"></i>
+              <span>Reset (Auto)</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Dedicated Audio & Alert Verification Card -->
+        <div class="glass-card p-5 rounded-2xl space-y-4">
+          <div class="flex items-center space-x-2.5">
+            <div class="p-2 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-400">
+              <i data-lucide="volume-2" class="w-5 h-5 stroke-[1.75]"></i>
+            </div>
+            <div>
+              <h3 class="font-extrabold text-white text-sm">Uji Suara & Peringatan Audio</h3>
+              <p class="text-xs text-slate-400">Pastikan Web Audio API dan Web Push berfungsi sempurna di perangkat Anda.</p>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+            <button onclick="testEmergencySirenToggle()" id="btn-test-siren" class="p-3.5 rounded-xl bg-red-950/30 hover:bg-red-900/40 border border-red-500/30 text-red-300 font-bold text-xs flex items-center justify-center space-x-2 transition-all">
+              <i data-lucide="volume-2" class="w-4 h-4 text-red-400 stroke-[2]"></i>
+              <span id="test-siren-label">Uji Sirine Bahaya (Siren)</span>
+            </button>
+            <button onclick="playWarningPing(); showToast('Chime Radar', 'Memutar 2-tone sonar warning ping.', 'info');" class="p-3.5 rounded-xl bg-amber-950/30 hover:bg-amber-900/40 border border-amber-500/30 text-amber-300 font-bold text-xs flex items-center justify-center space-x-2 transition-all">
+              <i data-lucide="bell" class="w-4 h-4 text-amber-400 stroke-[1.75]"></i>
+              <span>Uji Chime Radar (Ping)</span>
+            </button>
+            <button onclick="sendTestPush()" class="p-3.5 rounded-xl bg-cyan-950/30 hover:bg-cyan-900/40 border border-cyan-500/30 text-cyan-300 font-bold text-xs flex items-center justify-center space-x-2 transition-all">
+              <i data-lucide="send" class="w-4 h-4 text-cyan-400 stroke-[1.75]"></i>
+              <span>Kirim Test Push Lockscreen</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- SUBTAB 4: PERANGKAT & API -->
+      <div id="settings-subtab-hardware" class="settings-subtab-panel hidden space-y-4">
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+
+          <!-- API Key & Authentication -->
+          <div class="glass-card p-5 rounded-2xl space-y-4">
+            <div class="flex items-center space-x-2">
+              <i data-lucide="key" class="w-5 h-5 text-cyan-400 stroke-[1.75]"></i>
+              <h3 class="font-extrabold text-white text-sm">Autentikasi ESP32 (X-API-Key)</h3>
+            </div>
+
+            <p class="text-xs text-slate-300">
+              Kunci rahasia tersimpan di <code class="text-cyan-400">config.json</code>. ESP32-C3 wajib menyertakan header <code class="text-amber-400 font-mono">X-API-Key</code> saat mengirimkan data sensor.
+            </p>
+
+            <div class="space-y-2">
+              <div class="flex items-center space-x-2">
+                <input id="setting-api-key" type="text" readonly class="glass-input flex-1 rounded-xl px-3 py-2 text-xs font-mono text-emerald-400 focus:outline-none tabular-nums">
+                <button onclick="copyApiKey()" class="px-3.5 py-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-xs font-bold text-slate-200 border border-white/10 transition-all">
+                  Salin
+                </button>
+              </div>
+              <div class="flex justify-end">
+                <button onclick="regenerateApiKey()" class="text-xs text-rose-400 hover:text-rose-300 flex items-center space-x-1">
+                  <i data-lucide="rotate-ccw" class="w-3 h-3 stroke-[1.75]"></i>
+                  <span>Regenerasi Key Baru</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- USB Serial Port Backup -->
+          <div class="glass-card p-5 rounded-2xl space-y-4">
+            <div class="flex items-center space-x-2">
+              <i data-lucide="cpu" class="w-5 h-5 text-indigo-400 stroke-[1.75]"></i>
+              <h3 class="font-extrabold text-white text-sm">Backup USB Serial (Direct Cable)</h3>
+            </div>
+
+            <p class="text-xs text-slate-300">
+              Jika jaringan WiFi mati, ESP32-C3 dapat dicolok langsung ke port USB komputer Python server melalui kabel Type-C.
+            </p>
+
+            <div class="space-y-3">
+              <div class="flex items-center space-x-2">
+                <select id="setting-serial-port" class="glass-input flex-1 text-xs text-slate-200 rounded-xl px-3 py-2 focus:outline-none font-mono">
+                  <option value="">Memindai port COM...</option>
+                </select>
+                <button onclick="loadSerialPorts()" class="p-2 bg-slate-800/80 rounded-xl text-slate-300 hover:bg-slate-700 border border-white/10 transition-all">
+                  <i data-lucide="refresh-cw" class="w-4 h-4 stroke-[1.75]"></i>
+                </button>
+              </div>
+              <button onclick="connectSerialPort()" class="w-full py-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-200 text-xs font-bold border border-white/10 transition-all">
+                Hubungkan Port Serial (115200 Baud)
+              </button>
+            </div>
+          </div>
+
+        </div>
+
+        <!-- ESP32 Arduino Sketch Code Snippet -->
+        <div class="glass-card p-5 rounded-2xl space-y-3">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center space-x-2">
+              <i data-lucide="code-2" class="w-5 h-5 text-cyan-400 stroke-[1.75]"></i>
+              <h3 class="font-extrabold text-white text-sm">Firmware ESP32-C3 (esp32_c3_floodping.ino)</h3>
+            </div>
+            <span class="text-xs text-slate-400 font-mono">Arduino IDE / PlatformIO</span>
+          </div>
+          <p class="text-xs text-slate-300">
+            Source code lengkap telah tersedia di folder <code class="text-cyan-400 font-mono">esp32_firmware/esp32_c3_floodping.ino</code>. Kode ini sudah otomatis dilengkapi dengan pengiriman HTTP POST, autentikasi <code class="text-emerald-400 font-mono">X-API-Key</code>, dan pembacaan sensor ultrasonik & hujan.
+          </p>
+          <div class="relative">
+            <pre class="bg-slate-950/80 text-slate-300 p-4 rounded-xl text-[11px] font-mono overflow-x-auto max-h-56 border border-white/10">
+// Cuplikan Inisialisasi Endpoint ESP32-C3
+const char* SERVER_URL = "http://IP_KOMPUTER_ANDA:8000/api/v1/telemetry";
+const char* API_KEY    = "{{ api_key }}";
+
+HTTPClient http;
+http.begin(SERVER_URL);
+http.addHeader("Content-Type", "application/json");
+http.addHeader("X-API-Key", API_KEY);
+int httpResponseCode = http.POST(payloadJson);
+            </pre>
+          </div>
+        </div>
+      </div>
+
+    </div>
+
+  </main>
+
+  <!-- Modal Tambah Pos Baru -->
+  <div id="modal-add-post" class="fixed inset-0 z-50 bg-black/75 backdrop-blur-md hidden items-center justify-center p-4">
+    <div class="glass-modal max-w-lg w-full rounded-2xl p-6 space-y-5 animate-in fade-in zoom-in-95 duration-200">
+      <div class="flex items-center justify-between border-b border-white/10 pb-4">
+        <div class="flex items-center space-x-2.5">
+          <div class="w-8 h-8 rounded-xl bg-cyan-500/20 border border-cyan-500/30 flex items-center justify-center text-cyan-400">
+            <i data-lucide="radio-tower" class="w-4 h-4 stroke-[1.75]"></i>
+          </div>
+          <h3 class="text-base font-extrabold text-white">Tambah Pos Pemantauan Baru</h3>
+        </div>
+        <button onclick="closeAddPostModal()" class="p-1 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white transition-all">
+          <i data-lucide="x" class="w-5 h-5 stroke-[1.75]"></i>
+        </button>
+      </div>
+
+      <form id="form-add-post" onsubmit="submitAddPost(event)" class="space-y-4 text-xs">
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-slate-300 font-semibold mb-1">ID Pos (Contoh: POS-04)</label>
+            <input id="new-post-id" type="text" required placeholder="POS-04" class="glass-input w-full rounded-xl px-3 py-2 text-white font-mono uppercase focus:outline-none">
+          </div>
+          <div>
+            <label class="block text-slate-300 font-semibold mb-1">Mode Pos</label>
+            <select id="new-post-type" onchange="toggleNewPostDummyFields()" class="glass-input w-full rounded-xl px-3 py-2 text-white focus:outline-none">
+              <option value="dummy">Mode DUMMY (Simulasi)</option>
+              <option value="hardware">Mode LIVE ESP32 (Hardware)</option>
+            </select>
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-slate-300 font-semibold mb-1">Nama Pos / Lokasi</label>
+          <input id="new-post-name" type="text" required placeholder="Pos 4 — Bendungan Hilir" class="glass-input w-full rounded-xl px-3 py-2 text-white focus:outline-none">
+        </div>
+
+        <div class="grid grid-cols-3 gap-3">
+          <div>
+            <label class="block text-slate-300 font-semibold mb-1">Latitude</label>
+            <input id="new-post-lat" type="number" step="0.0001" required value="-6.4250" class="glass-input w-full rounded-xl px-3 py-2 text-white font-mono focus:outline-none tabular-nums">
+          </div>
+          <div>
+            <label class="block text-slate-300 font-semibold mb-1">Longitude</label>
+            <input id="new-post-lon" type="number" step="0.0001" required value="106.7350" class="glass-input w-full rounded-xl px-3 py-2 text-white font-mono focus:outline-none tabular-nums">
+          </div>
+          <div>
+            <label class="block text-slate-300 font-semibold mb-1">Tinggi Sensor d0 (cm)</label>
+            <input id="new-post-d0" type="number" step="1" required value="150" class="glass-input w-full rounded-xl px-3 py-2 text-white font-mono focus:outline-none tabular-nums">
+          </div>
+        </div>
+
+        <!-- Optional initial dummy baseline fields -->
+        <div id="new-post-dummy-fields" class="p-3.5 rounded-xl bg-slate-950/70 border border-white/10 space-y-3">
+          <div class="flex items-center justify-between">
+            <span class="font-bold text-cyan-400">Pengaturan Baseline Simulasi:</span>
+            <label class="flex items-center space-x-2 cursor-pointer">
+              <input id="new-post-autofluc" type="checkbox" checked class="w-4 h-4 rounded border-slate-700 text-cyan-500 focus:ring-0">
+              <span class="text-slate-300">Fluktuasi Otomatis (Auto)</span>
+            </label>
+          </div>
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <div>
+              <label class="block text-[11px] text-slate-400">Tinggi Air (cm)</label>
+              <input id="new-post-water" type="number" step="0.5" value="16.0" class="glass-input w-full rounded-lg px-2 py-1.5 text-white font-mono tabular-nums">
+            </div>
+            <div>
+              <label class="block text-[11px] text-slate-400">Hujan (%)</label>
+              <input id="new-post-rain" type="number" step="1" value="10" class="glass-input w-full rounded-lg px-2 py-1.5 text-white font-mono tabular-nums">
+            </div>
+            <div>
+              <label class="block text-[11px] text-slate-400">Suhu (°C)</label>
+              <input id="new-post-temp" type="number" step="0.5" value="28.5" class="glass-input w-full rounded-lg px-2 py-1.5 text-white font-mono tabular-nums">
+            </div>
+            <div>
+              <label class="block text-[11px] text-slate-400">Lembap (%)</label>
+              <input id="new-post-hum" type="number" step="1" value="72" class="glass-input w-full rounded-lg px-2 py-1.5 text-white font-mono tabular-nums">
+            </div>
+          </div>
+        </div>
+
+        <div class="flex items-center justify-end space-x-2 pt-2 border-t border-white/10">
+          <button type="button" onclick="closeAddPostModal()" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-semibold transition-all">
+            Batal
+          </button>
+          <button type="submit" class="px-5 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-bold transition-all shadow-md shadow-cyan-600/30">
+            Simpan & Daftarkan Pos
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Dynamic Call-Style Emergency Overlay (Redesigned Urgent Alert Screen) -->
+  <div id="emergency-alarm-overlay" class="fixed inset-0 z-50 bg-[#0c0406]/95 backdrop-blur-2xl hidden flex-col items-center justify-center p-6 text-center text-white alarm-glow">
+    <div class="max-w-md w-full space-y-6">
+      
+      <!-- Concentric Pulsing Radar Rings -->
+      <div class="relative flex items-center justify-center w-28 h-28 mx-auto">
+        <div class="absolute inset-0 rounded-full bg-red-600/20 animate-ping"></div>
+        <div class="absolute -inset-3 rounded-full border border-red-500/30 animate-pulse"></div>
+        <div class="relative w-20 h-20 rounded-full bg-red-600/30 border-2 border-red-500 flex items-center justify-center shadow-[0_0_40px_rgba(239,68,68,0.8)] backdrop-blur-sm">
+          <i data-lucide="triangle-alert" class="w-10 h-10 text-white stroke-[2.2]"></i>
+        </div>
+      </div>
+
+      <!-- Emergency Alert Content -->
+      <div class="space-y-2">
+        <div class="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full bg-red-600/30 border border-red-500/50 text-red-200 text-xs font-black tracking-widest uppercase">
+          <span class="w-2 h-2 rounded-full bg-red-500 animate-ping"></span>
+          <span>PERINGATAN DARURAT BANJIR</span>
+        </div>
+        <h2 class="text-3xl md:text-4xl font-black tracking-tight text-white">BAHAYA KRITIS!</h2>
+        <p class="text-sm text-red-200/90 leading-relaxed">
+          Ketinggian air meluap melampaui batas bahaya kritis. Sirine darurat aktif dan peringatan panggilan darurat dikirimkan.
+        </p>
+      </div>
+
+      <!-- Dynamically Injected Telemetry Snapshot Card -->
+      <div class="p-4 rounded-2xl bg-red-950/60 border border-red-500/40 text-left space-y-3 shadow-xl">
+        <div class="flex items-center justify-between border-b border-red-500/20 pb-2.5">
+          <div class="flex items-center space-x-2">
+            <i data-lucide="radio-tower" class="w-4 h-4 text-red-400 stroke-[1.75]"></i>
+            <span id="alarm-overlay-station" class="font-extrabold text-sm text-white">POS-01 — Jembatan Utama</span>
+          </div>
+          <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-red-500/30 text-red-300 border border-red-500/50">
+            BAHAYA
+          </span>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3 text-center">
+          <div class="p-2.5 rounded-xl bg-black/40 border border-red-500/20">
+            <div class="text-[10px] text-red-300/80 font-medium">TINGGI AIR SAAT INI</div>
+            <div id="alarm-overlay-water" class="text-2xl font-black text-white font-mono tabular-nums">-- cm</div>
+          </div>
+          <div class="p-2.5 rounded-xl bg-black/40 border border-red-500/20">
+            <div class="text-[10px] text-red-300/80 font-medium">SENSOR HUJAN</div>
+            <div id="alarm-overlay-rain" class="text-2xl font-black text-white font-mono tabular-nums">--%</div>
+          </div>
+        </div>
+
+        <div class="flex items-center justify-between text-[11px] text-red-300/70 pt-1">
+          <span>Waktu Kejadian:</span>
+          <span id="alarm-overlay-time" class="font-mono tabular-nums text-white">--:--:-- WIB</span>
+        </div>
+      </div>
+
+      <!-- Tactile Action Buttons -->
+      <div class="space-y-3 pt-2">
+        <button onclick="acknowledgeEmergencyAlarm()" class="w-full py-4 rounded-2xl bg-white hover:bg-slate-100 text-red-700 font-black text-base md:text-lg transition-all shadow-2xl active:scale-95 flex items-center justify-center space-x-2">
+          <i data-lucide="bell-off" class="w-6 h-6 text-red-600 stroke-[2]"></i>
+          <span>MATIKAN ALARM / ACKNOWLEDGE</span>
+        </button>
+
+        <div class="flex items-center justify-between px-2 text-xs">
+          <button onclick="openAlarmStationDetail()" class="text-red-300 hover:text-white flex items-center space-x-1 font-semibold transition-colors">
+            <i data-lucide="external-link" class="w-3.5 h-3.5 stroke-[1.75]"></i>
+            <span>Buka Detail Pos Ini &rarr;</span>
+          </button>
+          <button onclick="siren.stop()" class="text-red-400 hover:text-red-200 underline transition-colors">
+            Senyapkan Suara Sementara
+          </button>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- Mobile Bottom Navigation Bar (Spotless active pill indicator) -->
+  <nav class="glass-nav md:hidden fixed bottom-0 left-0 right-0 z-40 px-3 py-1.5 flex items-center justify-around border-t border-white/10">
+    <button data-nav-target="dashboard" class="flex flex-col items-center space-y-1 py-1.5 px-3 rounded-xl text-slate-400 font-semibold text-[10px] transition-all border border-transparent focus:outline-none">
+      <i data-lucide="layout-dashboard" class="w-4 h-4 stroke-[1.75]"></i>
+      <span>Dashboard</span>
+    </button>
+    <button data-nav-target="posts" class="flex flex-col items-center space-y-1 py-1.5 px-3 rounded-xl text-slate-400 font-semibold text-[10px] transition-all border border-transparent focus:outline-none">
+      <i data-lucide="radio-tower" class="w-4 h-4 stroke-[1.75]"></i>
+      <span>Pos</span>
+    </button>
+    <button data-nav-target="log" class="flex flex-col items-center space-y-1 py-1.5 px-3 rounded-xl text-slate-400 font-semibold text-[10px] transition-all border border-transparent focus:outline-none">
+      <i data-lucide="scroll-text" class="w-4 h-4 stroke-[1.75]"></i>
+      <span>Log</span>
+    </button>
+    <button data-nav-target="settings" class="flex flex-col items-center space-y-1 py-1.5 px-3 rounded-xl text-slate-400 font-semibold text-[10px] transition-all border border-transparent focus:outline-none">
+      <i data-lucide="sliders" class="w-4 h-4 stroke-[1.75]"></i>
+      <span>Pengaturan</span>
+    </button>
+  </nav>
+
+  <!-- App Scripts -->
+  <script src="/static/app.js"></script>
+  <script>
+    // Initialize Lucide icons on page load and dynamic updates
+    lucide.createIcons();
+    setInterval(() => {
+      lucide.createIcons();
+    }, 1500);
+  </script>
+</body>
+</html>

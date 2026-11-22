@@ -1,0 +1,1922 @@
+/**
+ * FloodPing-Py Client Application Logic
+ * Refined Industrial Telemetry Web App
+ * Real-time WebSocket telemetry, Dual-Tone Civil Defense Siren, Dynamic Emergency Overlay,
+ * Floating Toast Notification Stack, Chart.js, PWA Web Push
+ */
+
+// Global State
+const state = {
+  currentView: 'dashboard',
+  selectedPost: 'POS-01',
+  activeAlarmDevice: null,
+  posts: {},
+  telemetry: {},
+  thresholds: {
+    batas_siaga_hujan: 20.0,
+    batas_waspada: 30.0,
+    batas_bahaya: 60.0,
+    sensor_height_d0: 150.0
+  },
+  weather: {},
+  overrides: {},
+  isAlarmActive: false,
+  ws: null,
+  chart: null,
+  vapidPublicKey: window.VAPID_PUBLIC_KEY || '',
+  apiKey: window.API_KEY || '',
+  isPushSubscribed: false,
+  pushSubscription: null
+};
+
+// ==========================================
+// FLOATING TOAST NOTIFICATION STACK
+// ==========================================
+
+function showToast(title, message, type = 'info', duration = 4000) {
+  const container = document.getElementById('toast-container');
+  if (!container) return;
+
+  const toast = document.createElement('div');
+  
+  let iconName = 'info';
+  let borderClass = 'border-cyan-500/30';
+  let bgIcon = 'bg-cyan-500/20 text-cyan-400';
+  let glowClass = 'shadow-cyan-500/10';
+
+  if (type === 'success') {
+    iconName = 'check-circle-2';
+    borderClass = 'border-emerald-500/30';
+    bgIcon = 'bg-emerald-500/20 text-emerald-400';
+    glowClass = 'shadow-emerald-500/10';
+  } else if (type === 'warning') {
+    iconName = 'alert-triangle';
+    borderClass = 'border-amber-500/30';
+    bgIcon = 'bg-amber-500/20 text-amber-400';
+    glowClass = 'shadow-amber-500/10';
+  } else if (type === 'danger' || type === 'error') {
+    iconName = 'alert-octagon';
+    borderClass = 'border-red-500/40';
+    bgIcon = 'bg-red-500/20 text-red-400';
+    glowClass = 'shadow-red-500/20';
+  }
+
+  toast.className = `pointer-events-auto w-full glass-modal border ${borderClass} shadow-2xl ${glowClass} rounded-2xl p-3.5 flex items-start space-x-3 transition-all duration-300 transform -translate-y-2 opacity-0`;
+
+  toast.innerHTML = `
+    <div class="p-2 rounded-xl ${bgIcon} shrink-0 mt-0.5">
+      <i data-lucide="${iconName}" class="w-4 h-4 stroke-[2]"></i>
+    </div>
+    <div class="flex-1 min-w-0 pr-1">
+      <div class="font-bold text-slate-100 text-xs">${title}</div>
+      <div class="text-[11px] text-slate-400 leading-relaxed mt-0.5 break-words">${message}</div>
+    </div>
+    <button class="text-slate-500 hover:text-slate-300 p-1 shrink-0 transition-colors" onclick="this.parentElement.remove()">
+      <i data-lucide="x" class="w-3.5 h-3.5 stroke-[1.75]"></i>
+    </button>
+  `;
+
+  container.appendChild(toast);
+  lucide.createIcons({ root: toast });
+
+  // Animate in
+  requestAnimationFrame(() => {
+    toast.classList.remove('-translate-y-2', 'opacity-0');
+    toast.classList.add('translate-y-0', 'opacity-100');
+  });
+
+  // Auto dismiss
+  const timer = setTimeout(() => {
+    toast.classList.add('opacity-0', '-translate-y-2');
+    setTimeout(() => toast.remove(), 300);
+  }, duration);
+
+  toast.onclick = () => {
+    clearTimeout(timer);
+  };
+}
+
+// ==========================================
+// WEB AUDIO API SIREN & RADAR CHIME
+// ==========================================
+
+class EmergencySiren {
+  constructor() {
+    this.ctx = null;
+    this.compressor = null;
+    this.masterGain = null;
+    this.osc1 = null;
+    this.osc2 = null;
+    this.lfo = null;
+    this.lfoGain = null;
+    this.isPlaying = false;
+    this.vibrateInterval = null;
+  }
+
+  init() {
+    if (!this.ctx) {
+      const AudioContext = window.AudioContext || window.webkitAudioContext;
+      this.ctx = new AudioContext();
+
+      // Master dynamics compressor/limiter to prevent digital clipping at high volume
+      this.compressor = this.ctx.createDynamicsCompressor();
+      this.compressor.threshold.setValueAtTime(-12, this.ctx.currentTime);
+      this.compressor.knee.setValueAtTime(10, this.ctx.currentTime);
+      this.compressor.ratio.setValueAtTime(12, this.ctx.currentTime);
+      this.compressor.attack.setValueAtTime(0.003, this.ctx.currentTime);
+      this.compressor.release.setValueAtTime(0.25, this.ctx.currentTime);
+
+      this.masterGain = this.ctx.createGain();
+      this.masterGain.gain.setValueAtTime(0.75, this.ctx.currentTime);
+
+      this.masterGain.connect(this.compressor);
+      this.compressor.connect(this.ctx.destination);
+    }
+  }
+
+  start() {
+    this.init();
+    if (this.isPlaying) return;
+    if (this.ctx.state === 'suspended') {
+      this.ctx.resume().catch(() => {});
+    }
+
+    try {
+      this.isPlaying = true;
+      const now = this.ctx.currentTime;
+
+      // Primary Civil Defense Siren Oscillator (Sawtooth waveform for rich piercing harmonics)
+      this.osc1 = this.ctx.createOscillator();
+      this.osc1.type = 'sawtooth';
+      this.osc1.frequency.setValueAtTime(750, now);
+
+      // Secondary Overtone Oscillator (Square waveform for urgency and presence)
+      this.osc2 = this.ctx.createOscillator();
+      this.osc2.type = 'square';
+      this.osc2.frequency.setValueAtTime(950, now);
+
+      // Low-Frequency Oscillator (LFO) creating the dual-cadence wail (1.8 Hz sweep)
+      this.lfo = this.ctx.createOscillator();
+      this.lfo.type = 'sine';
+      this.lfo.frequency.setValueAtTime(1.8, now);
+
+      this.lfoGain = this.ctx.createGain();
+      this.lfoGain.gain.setValueAtTime(320, now); // Sweep amplitude: ~430Hz to 1070Hz
+
+      this.lfo.connect(this.lfoGain);
+      this.lfoGain.connect(this.osc1.frequency);
+      this.lfoGain.connect(this.osc2.frequency);
+
+      // Balance individual gains into master
+      const gain1 = this.ctx.createGain();
+      gain1.gain.setValueAtTime(0.55, now);
+      this.osc1.connect(gain1);
+      gain1.connect(this.masterGain);
+
+      const gain2 = this.ctx.createGain();
+      gain2.gain.setValueAtTime(0.25, now);
+      this.osc2.connect(gain2);
+      gain2.connect(this.masterGain);
+
+      this.osc1.start(now);
+      this.osc2.start(now);
+      this.lfo.start(now);
+
+      // Looping tactile vibration interval (every 2.5s until acknowledged)
+      if ('vibrate' in navigator) {
+        try {
+          navigator.vibrate([500, 150, 500, 150, 800]);
+          clearInterval(this.vibrateInterval);
+          this.vibrateInterval = setInterval(() => {
+            if (this.isPlaying) {
+              navigator.vibrate([500, 150, 500, 150, 800]);
+            } else {
+              clearInterval(this.vibrateInterval);
+            }
+          }, 2500);
+        } catch (e) {}
+      }
+    } catch (e) {
+      console.warn('[Audio] Siren start blocked or error:', e);
+    }
+  }
+
+  stop() {
+    if (!this.isPlaying) return;
+    try {
+      this.isPlaying = false;
+      const now = this.ctx ? this.ctx.currentTime : 0;
+      if (this.osc1) { try { this.osc1.stop(now); this.osc1.disconnect(); } catch (e) {} }
+      if (this.osc2) { try { this.osc2.stop(now); this.osc2.disconnect(); } catch (e) {} }
+      if (this.lfo) { try { this.lfo.stop(now); this.lfo.disconnect(); } catch (e) {} }
+      if (this.vibrateInterval) {
+        clearInterval(this.vibrateInterval);
+        this.vibrateInterval = null;
+      }
+      if ('vibrate' in navigator) {
+        try { navigator.vibrate(0); } catch (e) {}
+      }
+    } catch (e) {}
+  }
+}
+
+const siren = new EmergencySiren();
+
+// Distinct 2-tone radar "ping" chime for SIAGA / WASPADA warnings
+function playWarningPing() {
+  try {
+    if (!siren.ctx) {
+      const AudioContext = window.AudioContext || window.webkitAudioContext;
+      siren.ctx = new AudioContext();
+    }
+    if (siren.ctx.state === 'suspended') {
+      siren.ctx.resume().catch(() => {});
+    }
+
+    const now = siren.ctx.currentTime;
+    
+    // Note 1: 1200 Hz
+    const osc1 = siren.ctx.createOscillator();
+    const gain1 = siren.ctx.createGain();
+    osc1.type = 'sine';
+    osc1.frequency.setValueAtTime(1200, now);
+    gain1.gain.setValueAtTime(0.28, now);
+    gain1.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+
+    osc1.connect(gain1);
+    gain1.connect(siren.ctx.destination);
+    osc1.start(now);
+    osc1.stop(now + 0.18);
+
+    // Note 2: 1760 Hz (Higher radar ping note)
+    const osc2 = siren.ctx.createOscillator();
+    const gain2 = siren.ctx.createGain();
+    osc2.type = 'sine';
+    osc2.frequency.setValueAtTime(1760, now + 0.1);
+    gain2.gain.setValueAtTime(0.001, now);
+    gain2.gain.setValueAtTime(0.32, now + 0.1);
+    gain2.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+
+    osc2.connect(gain2);
+    gain2.connect(siren.ctx.destination);
+    osc2.start(now + 0.1);
+    osc2.stop(now + 0.4);
+
+    // Light subtle vibration
+    if ('vibrate' in navigator) {
+      navigator.vibrate([120, 60, 180]);
+    }
+  } catch (e) {
+    console.warn('[Audio] Warning ping playback error:', e);
+  }
+}
+
+// Auto-Unlock Web Audio on first user interaction
+function unlockAudioContext() {
+  if (siren && siren.ctx && siren.ctx.state === 'suspended') {
+    siren.ctx.resume().then(() => {
+      console.log('[Audio] AudioContext unlocked successfully via user gesture.');
+    }).catch(() => {});
+  }
+  document.removeEventListener('pointerdown', unlockAudioContext);
+  document.removeEventListener('click', unlockAudioContext);
+}
+document.addEventListener('pointerdown', unlockAudioContext, { once: true });
+document.addEventListener('click', unlockAudioContext, { once: true });
+
+// Status Badge Helper (Clean Industrial Icons, Zero Raw Emojis)
+function getStatusBadge(status) {
+  switch (status) {
+    case 'BAHAYA':
+      return {
+        text: 'BAHAYA',
+        color: 'bg-red-500',
+        textColor: 'text-red-400',
+        borderColor: 'border-red-500',
+        glow: 'shadow-[0_0_15px_rgba(239,68,68,0.6)] animate-pulse',
+        badgeBg: 'bg-red-500/20 text-red-300 border-red-500/40',
+        icon: 'triangle-alert'
+      };
+    case 'WASPADA':
+      return {
+        text: 'WASPADA',
+        color: 'bg-amber-500',
+        textColor: 'text-amber-400',
+        borderColor: 'border-amber-500',
+        glow: 'shadow-[0_0_10px_rgba(245,158,11,0.5)]',
+        badgeBg: 'bg-amber-500/20 text-amber-300 border-amber-500/40',
+        icon: 'alert-circle'
+      };
+    case 'SIAGA':
+      return {
+        text: 'SIAGA',
+        color: 'bg-blue-500',
+        textColor: 'text-blue-400',
+        borderColor: 'border-blue-500',
+        glow: 'shadow-[0_0_10px_rgba(59,130,246,0.4)]',
+        badgeBg: 'bg-blue-500/20 text-blue-300 border-blue-500/40',
+        icon: 'cloud-rain'
+      };
+    case 'OFFLINE':
+      return {
+        text: 'TERPUTUS',
+        color: 'bg-slate-600',
+        textColor: 'text-slate-400',
+        borderColor: 'border-slate-600',
+        glow: '',
+        badgeBg: 'bg-rose-500/15 text-rose-300 border-rose-500/30',
+        icon: 'wifi-off'
+      };
+    default:
+      return {
+        text: 'AMAN',
+        color: 'bg-emerald-500',
+        textColor: 'text-emerald-400',
+        borderColor: 'border-emerald-500',
+        glow: '',
+        badgeBg: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40',
+        icon: 'shield-check'
+      };
+  }
+}
+
+// Navigation View Switcher (Smooth Active Pill Indicator)
+function switchView(viewName) {
+  state.currentView = viewName;
+
+  document.querySelectorAll('.app-view').forEach(el => el.classList.add('hidden'));
+  const activeView = document.getElementById(`view-${viewName}`);
+  if (activeView) activeView.classList.remove('hidden');
+
+  // Desktop active pill classes
+  const activeDesktopClasses = ['bg-cyan-500/15', 'text-cyan-400', 'border-cyan-500/30', 'shadow-sm'];
+  const inactiveDesktopClasses = ['text-slate-400', 'border-transparent'];
+
+  // Mobile active pill classes
+  const activeMobileClasses = ['bg-cyan-500/15', 'text-cyan-400', 'border-cyan-500/30'];
+  const inactiveMobileClasses = ['text-slate-400', 'border-transparent'];
+
+  document.querySelectorAll('[data-nav-target]').forEach(btn => {
+    const target = btn.getAttribute('data-nav-target');
+    const isMobile = btn.closest('nav.md\\:hidden') !== null;
+    const activeClasses = isMobile ? activeMobileClasses : activeDesktopClasses;
+    const inactiveClasses = isMobile ? inactiveMobileClasses : inactiveDesktopClasses;
+
+    if (target === viewName) {
+      inactiveClasses.forEach(c => btn.classList.remove(c));
+      activeClasses.forEach(c => btn.classList.add(c));
+    } else {
+      activeClasses.forEach(c => btn.classList.remove(c));
+      inactiveClasses.forEach(c => btn.classList.add(c));
+    }
+  });
+
+  if (viewName === 'dashboard') {
+    updateKpiBar();
+    fetchDashboardRecentAlerts();
+  } else if (viewName === 'log') {
+    fetchLogs();
+  } else if (viewName === 'settings') {
+    switchSettingsTab(state.currentSettingsTab || 'general');
+    fetchSettings();
+    renderSettingsPostsManagement();
+    updateSimulatorTargetDropdown();
+  } else if (viewName === 'posts') {
+    renderPostsList();
+  }
+}
+
+// Settings Sub-Tab Switcher
+function switchSettingsTab(tabName) {
+  state.currentSettingsTab = tabName;
+  document.querySelectorAll('.settings-subtab-panel').forEach(el => el.classList.add('hidden'));
+  const targetPanel = document.getElementById(`settings-subtab-${tabName}`);
+  if (targetPanel) targetPanel.classList.remove('hidden');
+
+  document.querySelectorAll('[data-settings-tab]').forEach(btn => {
+    const t = btn.getAttribute('data-settings-tab');
+    if (t === tabName) {
+      btn.className = 'settings-tab-btn flex items-center space-x-2 px-4 py-2 rounded-xl bg-cyan-500/15 text-cyan-400 border border-cyan-500/30 shadow-sm transition-all focus:outline-none whitespace-nowrap';
+    } else {
+      btn.className = 'settings-tab-btn flex items-center space-x-2 px-4 py-2 rounded-xl text-slate-400 hover:text-slate-200 border border-transparent transition-all focus:outline-none whitespace-nowrap';
+    }
+  });
+
+  if (tabName === 'posts') {
+    renderSettingsPostsManagement();
+  } else if (tabName === 'simulator') {
+    updateSimulatorTargetDropdown();
+  }
+}
+
+// Select Monitoring Station
+function selectPost(deviceId) {
+  state.selectedPost = deviceId;
+  updateDashboardHero();
+  updateStationStrip();
+  loadTelemetryChart(deviceId);
+}
+
+// Update Top Overview Cards Strip
+function updateStationStrip() {
+  const container = document.getElementById('overview-stations-strip');
+  if (!container) return;
+
+  const postIds = Object.keys(state.posts);
+  if (postIds.length === 0) {
+    container.innerHTML = '<div class="col-span-full text-center text-slate-500 py-3 text-xs">Belum ada pos pemantauan terdaftar.</div>';
+    return;
+  }
+
+  if (!state.selectedPost || !state.posts[state.selectedPost]) {
+    state.selectedPost = postIds[0];
+  }
+
+  let html = '';
+  postIds.forEach(pid => {
+    const pInfo = state.posts[pid] || { name: pid };
+    const tData = state.telemetry[pid] || {};
+    const isDummy = pInfo.type === 'dummy';
+    const isOverride = !!state.overrides[pid];
+    const isOnline = isDummy || isOverride || (tData.status !== 'OFFLINE' && tData.source !== 'OFFLINE' && pInfo.is_online !== false && (tData.timestamp !== null && tData.timestamp !== undefined));
+
+    const status = isOnline ? (tData.status || pInfo.status || 'AMAN') : 'OFFLINE';
+    const badge = getStatusBadge(status);
+    const isSelected = state.selectedPost === pid;
+
+    const displayWater = isOnline && tData.tinggi_air !== undefined ? tData.tinggi_air.toFixed(1) : '0.0';
+
+    html += `
+      <div onclick="selectPost('${pid}')" 
+           class="glass-card cursor-pointer transition-all p-3.5 rounded-2xl border ${isSelected ? 'border-cyan-400 bg-sky-950/45 ring-2 ring-cyan-500/40 shadow-lg shadow-cyan-500/10' : 'hover:border-white/20'} flex items-center justify-between">
+        <div class="flex items-center space-x-3">
+          <div class="w-2.5 h-9 rounded-full ${badge.color} ${badge.glow}"></div>
+          <div>
+            <div class="flex items-center space-x-1.5">
+              <span class="font-bold text-sm text-slate-100">${pid}</span>
+              ${isOnline 
+                ? '<span class="text-[9px] px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 font-bold border border-emerald-500/30 flex items-center space-x-1"><span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span><span>ONLINE</span></span>'
+                : '<span class="text-[9px] px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-300 font-bold border border-rose-500/30 flex items-center space-x-1"><span class="w-1.5 h-1.5 rounded-full bg-rose-400"></span><span>TERPUTUS</span></span>'}
+              ${isOverride ? '<span class="text-[9px] px-1.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 font-bold border border-amber-500/30">OVERRIDE</span>' : ''}
+            </div>
+            <div class="text-xs text-slate-400 truncate max-w-[140px] sm:max-w-[200px]">${pInfo.name || pid}</div>
+          </div>
+        </div>
+        <div class="text-right">
+          <div class="text-sm font-black font-mono text-slate-100 tabular-nums">${displayWater} <span class="text-xs font-normal text-slate-400">cm</span></div>
+          <span class="inline-flex items-center space-x-1 text-[10px] font-black px-2.5 py-0.5 rounded-full ${badge.badgeBg} border ${badge.glow}">
+            <i data-lucide="${badge.icon}" class="w-3 h-3 stroke-[2]"></i>
+            <span>${badge.text}</span>
+          </span>
+        </div>
+      </div>
+    `;
+  });
+
+  container.innerHTML = html;
+  lucide.createIcons({ root: container });
+}
+
+// Update Selected Post Hero Banner & Metrics (Zero-out disconnected hardware)
+function updateDashboardHero() {
+  const pid = state.selectedPost;
+  const pInfo = state.posts[pid] || { name: pid };
+  const tData = state.telemetry[pid] || {};
+
+  const isDummy = pInfo.type === 'dummy';
+  const isOverride = !!state.overrides[pid];
+  const isOnline = isDummy || isOverride || (tData.status !== 'OFFLINE' && tData.source !== 'OFFLINE' && pInfo.is_online !== false && (tData.timestamp !== null && tData.timestamp !== undefined));
+
+  const status = isOnline ? (tData.status || pInfo.status || 'AMAN') : 'OFFLINE';
+  const badge = getStatusBadge(status);
+
+  // Station titles
+  const elTitle = document.getElementById('hero-station-title');
+  const elSub = document.getElementById('hero-station-sub');
+  if (elTitle) elTitle.textContent = `${pid} — ${pInfo.name || 'Monitoring Node'}`;
+  if (elSub) elSub.textContent = `Sensor Tinggi d0: ${pInfo.d0 || 150} cm • Koordinat: ${pInfo.lat || '-'}, ${pInfo.lon || '-'}`;
+
+  // Status Badge Hero
+  const elStatusBadge = document.getElementById('hero-status-badge');
+  if (elStatusBadge) {
+    elStatusBadge.className = `inline-flex items-center space-x-2 px-4 py-1.5 rounded-full border text-sm font-extrabold ${badge.badgeBg} ${badge.glow}`;
+    elStatusBadge.innerHTML = `
+      <i data-lucide="${badge.icon}" class="w-4 h-4 stroke-[2]"></i>
+      <span>STATUS: ${isOnline ? badge.text : 'TERPUTUS (OFFLINE)'}</span>
+    `;
+    lucide.createIcons({ root: elStatusBadge });
+  }
+
+  // Telemetry Metrics
+  const elWater = document.getElementById('metric-water-level');
+  const elWaterPct = document.getElementById('metric-water-pct') || document.getElementById('metric-water-percent');
+  const elWaterBar = document.getElementById('metric-water-bar');
+  const elUltrasonicBadge = document.getElementById('metric-ultrasonic-badge');
+  const elRain = document.getElementById('metric-rain-percent');
+  const elRainStatus = document.getElementById('metric-rain-status');
+  const elTemp = document.getElementById('metric-temperature');
+  const elHum = document.getElementById('metric-humidity');
+  const elUpdated = document.getElementById('metric-last-updated');
+
+  const d0 = pInfo.d0 || 150.0;
+  const batas_waspada = state.thresholds.batas_waspada || 30.0;
+  const batas_bahaya = state.thresholds.batas_bahaya || 60.0;
+
+  // Threshold markers in Hero Gauge
+  const waspadaPct = Math.min(100, (batas_waspada / d0) * 100);
+  const bahayaPct = Math.min(100, (batas_bahaya / d0) * 100);
+  const markerW = document.getElementById('bar-marker-waspada');
+  const markerB = document.getElementById('bar-marker-bahaya');
+  const lblW = document.getElementById('marker-lbl-waspada');
+  const lblB = document.getElementById('marker-lbl-bahaya');
+  const elSubTh = document.getElementById('metric-water-subthreshold');
+
+  if (markerW) markerW.style.left = `${waspadaPct}%`;
+  if (markerB) markerB.style.left = `${bahayaPct}%`;
+  if (lblW) lblW.textContent = `Waspada: ${batas_waspada}cm`;
+  if (lblB) lblB.textContent = `Bahaya: ${batas_bahaya}cm`;
+  if (elSubTh) elSubTh.textContent = `Ambang Waspada: ${batas_waspada} cm • Bahaya: ${batas_bahaya} cm`;
+
+  if (!isOnline) {
+    // Zero-out disconnected hardware node
+    if (elWater) elWater.textContent = "0.0";
+    if (elWaterPct) elWaterPct.textContent = `0% (Node Terputus / Standby)`;
+    if (elWaterBar) {
+      elWaterBar.style.width = `0%`;
+      elWaterBar.className = `h-full rounded-full transition-all duration-500 bg-slate-700`;
+    }
+    if (elUltrasonicBadge) {
+      elUltrasonicBadge.className = `px-2.5 py-1 rounded-full text-xs font-bold bg-slate-800 text-slate-400 border border-white/10 flex items-center space-x-1`;
+      elUltrasonicBadge.innerHTML = `<i data-lucide="circle-slash" class="w-3.5 h-3.5 stroke-[1.75]"></i><span>Ultrasonik Standby / Mati</span>`;
+      lucide.createIcons({ root: elUltrasonicBadge });
+    }
+    if (elRain) elRain.textContent = "0";
+    if (elRainStatus) elRainStatus.textContent = 'Sensor Terputus (Standby)';
+    if (elTemp) elTemp.textContent = "0.0";
+    if (elHum) elHum.textContent = "0";
+    if (elUpdated) elUpdated.textContent = 'Terputus (>15 detik)';
+  } else {
+    // Live online metrics
+    const waterLevel = tData.tinggi_air !== undefined ? tData.tinggi_air : 0.0;
+    const waterPercent = Math.min(100, Math.max(0, (waterLevel / d0) * 100));
+
+    // FIX TYPO BUG: elWater.textContent must ONLY have numeric height, elWaterPct has caption
+    if (elWater) elWater.textContent = waterLevel.toFixed(1);
+    if (elWaterPct) elWaterPct.textContent = `${waterPercent.toFixed(0)}% dari kapasitas sensor (${d0} cm)`;
+    if (elWaterBar) {
+      elWaterBar.style.width = `${waterPercent}%`;
+      elWaterBar.className = `h-full rounded-full transition-all duration-500 ${badge.color} ${badge.glow}`;
+    }
+    if (elUltrasonicBadge) {
+      elUltrasonicBadge.className = `px-2.5 py-1 rounded-full text-xs font-bold bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 flex items-center space-x-1`;
+      elUltrasonicBadge.innerHTML = `<i data-lucide="radio" class="w-3.5 h-3.5 stroke-[1.75]"></i><span>Ultrasonik Aktif</span>`;
+      lucide.createIcons({ root: elUltrasonicBadge });
+    }
+
+    const rainPct = tData.hujan_persen !== undefined ? tData.hujan_persen : 0.0;
+    if (elRain) elRain.textContent = rainPct.toFixed(0);
+    if (elRainStatus) {
+      if (rainPct > 70) elRainStatus.textContent = 'Hujan Deras';
+      else if (rainPct > 35) elRainStatus.textContent = 'Hujan Sedang';
+      else if (rainPct > 15) elRainStatus.textContent = 'Gerimis / Hujan Ringan';
+      else elRainStatus.textContent = 'Tidak Ada Hujan';
+    }
+
+    if (elTemp) elTemp.textContent = tData.suhu !== undefined ? tData.suhu.toFixed(1) : '--';
+    if (elHum) elHum.textContent = tData.kelembapan !== undefined ? tData.kelembapan.toFixed(0) : '--';
+    if (elUpdated) elUpdated.textContent = tData.timestamp || 'Menunggu data...';
+  }
+
+  updateLogFilterDeviceOptions();
+  updateKpiBar();
+}
+
+// Update Top Compact KPI Bar
+function updateKpiBar() {
+  const postIds = Object.keys(state.posts);
+  let onlineCount = 0;
+  let highestStatusPriority = 0;
+  let highestStatus = 'AMAN';
+
+  const statusPriority = {
+    'BAHAYA': 4,
+    'WASPADA': 3,
+    'SIAGA': 2,
+    'AMAN': 1,
+    'OFFLINE': 0
+  };
+
+  postIds.forEach(pid => {
+    const pInfo = state.posts[pid] || {};
+    const tData = state.telemetry[pid] || {};
+    const isDummy = pInfo.type === 'dummy';
+    const isOverride = !!state.overrides[pid];
+    const isOnline = isDummy || isOverride || (tData.status !== 'OFFLINE' && tData.source !== 'OFFLINE' && pInfo.is_online !== false && (tData.timestamp !== null && tData.timestamp !== undefined));
+    
+    if (isOnline) {
+      onlineCount++;
+      const st = tData.status || pInfo.status || 'AMAN';
+      const prio = statusPriority[st] || 1;
+      if (prio > highestStatusPriority) {
+        highestStatusPriority = prio;
+        highestStatus = st;
+      }
+    }
+  });
+
+  // KPI 1: Active Posts
+  const elActive = document.getElementById('kpi-active-posts');
+  const elActiveSub = document.getElementById('kpi-active-sub');
+  if (elActive) elActive.textContent = `${onlineCount}/${postIds.length}`;
+  if (elActiveSub) {
+    if (onlineCount === postIds.length && postIds.length > 0) {
+      elActiveSub.textContent = 'Semua Online';
+      elActiveSub.className = 'text-[10px] text-emerald-400 font-semibold';
+    } else if (onlineCount > 0) {
+      elActiveSub.textContent = 'Sebagian Online';
+      elActiveSub.className = 'text-[10px] text-amber-400 font-semibold';
+    } else {
+      elActiveSub.textContent = 'Semua Terputus';
+      elActiveSub.className = 'text-[10px] text-rose-400 font-semibold';
+    }
+  }
+
+  // KPI 2: Global Status
+  const elStatus = document.getElementById('kpi-global-status');
+  const elIconWrap = document.getElementById('kpi-status-icon-wrap');
+  const elIcon = document.getElementById('kpi-status-icon');
+  if (elStatus) {
+    if (onlineCount === 0 && postIds.length > 0) {
+      elStatus.textContent = 'OFFLINE';
+      elStatus.className = 'text-sm sm:text-base font-black text-slate-400 tracking-tight';
+      if (elIconWrap) elIconWrap.className = 'p-2.5 rounded-xl bg-slate-800 border border-white/10 text-slate-400 shrink-0';
+      if (elIcon) elIcon.setAttribute('data-lucide', 'wifi-off');
+    } else {
+      const b = getStatusBadge(highestStatus);
+      elStatus.textContent = highestStatus;
+      elStatus.className = `text-sm sm:text-base font-black ${b.textColor} tracking-tight`;
+      if (elIconWrap) elIconWrap.className = `p-2.5 rounded-xl ${b.color}/10 border ${b.borderColor}/30 ${b.textColor} shrink-0`;
+      if (elIcon) elIcon.setAttribute('data-lucide', b.icon);
+    }
+  }
+
+  // KPI 3: Weather
+  const elWeatherTemp = document.getElementById('kpi-weather-temp');
+  const elWeatherCond = document.getElementById('kpi-weather-cond');
+  if (elWeatherTemp) elWeatherTemp.textContent = `${state.weather.temperature !== undefined ? state.weather.temperature : '--'}°C`;
+  if (elWeatherCond) elWeatherCond.textContent = state.weather.condition || 'Memuat...';
+
+  // KPI 4: Stream Status
+  const elStreamStatus = document.getElementById('kpi-stream-status');
+  const elStreamDot = document.getElementById('kpi-stream-dot');
+  if (elStreamStatus) {
+    const isWsOpen = state.ws && state.ws.readyState === WebSocket.OPEN;
+    elStreamStatus.textContent = isWsOpen ? 'Real-Time (WS)' : 'Reconnecting...';
+    if (elStreamDot) {
+      elStreamDot.className = isWsOpen
+        ? 'w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.8)] animate-pulse'
+        : 'w-2 h-2 rounded-full bg-rose-500 animate-ping';
+    }
+  }
+
+  lucide.createIcons();
+}
+
+// Fetch and Render Recent Alerts Mini-Feed on Dashboard
+async function fetchDashboardRecentAlerts() {
+  const container = document.getElementById('dashboard-recent-alerts');
+  if (!container) return;
+
+  try {
+    const resp = await fetch('/api/v1/alerts?limit=5');
+    const res = await resp.json();
+    const alerts = res.alerts || [];
+
+    if (alerts.length === 0) {
+      container.innerHTML = '<div class="text-xs text-slate-500 text-center py-6">Belum ada aktivitas peringatan atau transisi status.</div>';
+      return;
+    }
+
+    let html = '';
+    alerts.forEach(a => {
+      const badge = getStatusBadge(a.new_status);
+      const timeStr = a.timestamp ? a.timestamp.split(' ')[1] : '--:--:--';
+      html += `
+        <div class="p-2.5 rounded-xl bg-slate-950/60 border border-white/5 flex items-center justify-between text-xs hover:border-white/10 transition-colors">
+          <div class="flex items-center space-x-2.5 min-w-0">
+            <span class="inline-flex items-center space-x-1 px-2 py-0.5 rounded-full text-[10px] font-black ${badge.badgeBg} border shrink-0">
+              <i data-lucide="${badge.icon}" class="w-3 h-3 stroke-[2]"></i>
+              <span>${badge.text}</span>
+            </span>
+            <div class="min-w-0 truncate">
+              <span class="font-bold text-slate-200 text-xs">${a.device_id}</span>
+              <span class="text-[11px] text-slate-400 ml-1 truncate">${a.message || 'Perubahan status'}</span>
+            </div>
+          </div>
+          <span class="text-[10px] font-mono text-slate-400 tabular-nums shrink-0 ml-2">${timeStr}</span>
+        </div>
+      `;
+    });
+
+    container.innerHTML = html;
+    lucide.createIcons({ root: container });
+  } catch (e) {
+    console.error('[Dashboard Alerts] Error:', e);
+  }
+}
+
+// Toggle Siren Test in Settings
+function testEmergencySirenToggle() {
+  const label = document.getElementById('test-siren-label');
+  const btn = document.getElementById('btn-test-siren');
+  if (siren.isPlaying) {
+    siren.stop();
+    if (label) label.textContent = 'Uji Sirine Bahaya (Siren)';
+    if (btn) btn.className = 'p-3.5 rounded-xl bg-red-950/30 hover:bg-red-900/40 border border-red-500/30 text-red-300 font-bold text-xs flex items-center justify-center space-x-2 transition-all';
+    showToast('Sirine Dimatikan', 'Uji coba sirine audio dihentikan.', 'info');
+  } else {
+    siren.start();
+    if (label) label.textContent = 'Hentikan Uji Sirine';
+    if (btn) btn.className = 'p-3.5 rounded-xl bg-red-600 hover:bg-red-500 border border-red-400 text-white font-bold text-xs flex items-center justify-center space-x-2 shadow-lg shadow-red-600/40 transition-all animate-pulse';
+    showToast('Uji Sirine Aktif', 'Sirine dual-tone civil defense sedang berbunyi.', 'danger');
+  }
+}
+
+function updateLogFilterDeviceOptions() {
+  const sel = document.getElementById('log-filter-device');
+  if (!sel) return;
+
+  const currentVal = sel.value;
+  const postIds = Object.keys(state.posts);
+
+  const existingValues = Array.from(sel.options).map(o => o.value);
+  const needsRebuild = postIds.some(pid => !existingValues.includes(pid)) || existingValues.length !== postIds.length + 1;
+
+  if (needsRebuild) {
+    sel.innerHTML = '<option value="">Semua Pos</option>';
+    postIds.forEach(pid => {
+      const p = state.posts[pid] || {};
+      const opt = document.createElement('option');
+      opt.value = pid;
+      opt.textContent = `${pid} (${p.name || pid})`;
+      sel.appendChild(opt);
+    });
+    sel.value = currentVal;
+  }
+}
+
+function updateSimulatorTargetDropdown() {
+  const sel = document.getElementById('sim-target-device');
+  if (!sel) return;
+
+  const currentVal = sel.value || state.selectedPost;
+  const postIds = Object.keys(state.posts);
+
+  sel.innerHTML = '';
+  postIds.forEach(pid => {
+    const p = state.posts[pid] || {};
+    const opt = document.createElement('option');
+    opt.value = pid;
+    opt.textContent = `${pid} (${p.name || pid})`;
+    sel.appendChild(opt);
+  });
+  if (postIds.includes(currentVal)) {
+    sel.value = currentVal;
+  }
+}
+
+// Update Open-Meteo Weather Widget
+function updateWeatherWidget(wData) {
+  if (!wData) return;
+  state.weather = wData;
+
+  const elCond = document.getElementById('weather-condition');
+  const elTemp = document.getElementById('weather-temp');
+  const elTime = document.getElementById('weather-time');
+  const elPrecip = document.getElementById('weather-precip');
+
+  if (elCond) elCond.textContent = wData.condition || 'Cerah Berawan';
+  if (elTemp) elTemp.textContent = `${wData.temperature !== undefined ? wData.temperature : 28}°C`;
+  if (elTime) elTime.textContent = `${wData.location} • ${wData.source || 'Open-Meteo'}`;
+  if (elPrecip) elPrecip.textContent = `Hujan: ${wData.precipitation_mm || 0} mm • Angin: ${wData.wind_speed_kmh || 5} km/j`;
+  updateKpiBar();
+}
+
+// ==========================================
+// DYNAMIC CALL-STYLE EMERGENCY OVERLAY
+// ==========================================
+
+function triggerEmergencyOverlay(show = true, deviceId = null, data = null) {
+  const overlay = document.getElementById('emergency-alarm-overlay');
+  if (!overlay) return;
+
+  if (show) {
+    const targetDevId = deviceId || state.selectedPost;
+    const postInfo = state.posts[targetDevId] || {};
+    const tData = data || state.telemetry[targetDevId] || {};
+
+    const elStation = document.getElementById('alarm-overlay-station');
+    const elWater = document.getElementById('alarm-overlay-water');
+    const elRain = document.getElementById('alarm-overlay-rain');
+    const elTime = document.getElementById('alarm-overlay-time');
+
+    if (elStation) elStation.textContent = `${targetDevId} — ${postInfo.name || 'Pos Pemantauan'}`;
+    if (elWater) elWater.textContent = `${tData.tinggi_air !== undefined ? Number(tData.tinggi_air).toFixed(1) : '--'} cm`;
+    if (elRain) elRain.textContent = `${tData.hujan_persen !== undefined ? Number(tData.hujan_persen).toFixed(0) : '--'}%`;
+    if (elTime) elTime.textContent = tData.timestamp || new Date().toLocaleTimeString('id-ID') + ' WIB';
+
+    state.activeAlarmDevice = targetDevId;
+
+    overlay.classList.remove('hidden');
+    overlay.classList.add('flex');
+    lucide.createIcons({ root: overlay });
+    siren.start();
+  } else {
+    overlay.classList.add('hidden');
+    overlay.classList.remove('flex');
+    siren.stop();
+    state.activeAlarmDevice = null;
+  }
+}
+
+function openAlarmStationDetail() {
+  if (state.activeAlarmDevice) {
+    selectPost(state.activeAlarmDevice);
+  }
+  switchView('dashboard');
+  acknowledgeEmergencyAlarm();
+}
+
+async function acknowledgeEmergencyAlarm() {
+  try {
+    const resp = await fetch('/api/v1/alarm/acknowledge', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ device_id: state.activeAlarmDevice || state.selectedPost })
+    });
+    const data = await resp.json();
+    console.log('[Alarm] Acknowledged:', data);
+    showToast('Alarm Dikonfirmasi', 'Sirine darurat dimatikan dan peringatan diakui.', 'info');
+  } catch (e) {
+    console.error('[Alarm] Acknowledge failed:', e);
+  }
+  triggerEmergencyOverlay(false);
+  state.isAlarmActive = false;
+}
+
+// ==========================================
+// SIMULATOR IN SETTINGS VIEW
+// ==========================================
+
+async function triggerSimulationSettings(status) {
+  const sel = document.getElementById('sim-target-device');
+  const targetId = sel ? sel.value : state.selectedPost;
+  await executeSimulation(targetId, status);
+}
+
+async function executeSimulation(deviceId, status) {
+  try {
+    const resp = await fetch('/api/v1/simulate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        device_id: deviceId,
+        status: status === 'AUTO' ? null : status
+      })
+    });
+    const res = await resp.json();
+    if (res.ok) {
+      if (status === 'AUTO') {
+        delete state.overrides[deviceId];
+        showToast('Simulator Direset', `Pos ${deviceId} dikembalikan ke mode otomatis/normal.`, 'info');
+      } else {
+        state.overrides[deviceId] = status;
+        const toastType = status === 'BAHAYA' ? 'danger' : (status === 'WASPADA' ? 'warning' : 'info');
+        showToast(`Simulasi ${status} Aktif`, `Pos ${deviceId} diatur ke kondisi ${status}.`, toastType);
+      }
+      updateDashboardHero();
+      updateStationStrip();
+      if (state.currentView === 'posts') renderPostsList();
+    }
+  } catch (e) {
+    showToast('Error Simulasi', 'Gagal mengirim simulasi: ' + e, 'danger');
+  }
+}
+
+// Chart.js Telemetry Initializer
+async function loadTelemetryChart(deviceId) {
+  try {
+    const resp = await fetch(`/api/v1/telemetry/history?device_id=${deviceId}&limit=30`);
+    const history = await resp.json();
+
+    const labels = history.map(h => (h.timestamp ? h.timestamp.split(' ')[1] : ''));
+    const waterData = history.map(h => h.tinggi_air);
+
+    const canvas = document.getElementById('telemetry-chart');
+    if (!canvas) return;
+
+    if (state.chart) {
+      state.chart.destroy();
+    }
+
+    const ctx = canvas.getContext('2d');
+    const gradient = ctx.createLinearGradient(0, 0, 0, 300);
+    gradient.addColorStop(0, 'rgba(6, 182, 212, 0.45)');
+    gradient.addColorStop(1, 'rgba(6, 182, 212, 0.0)');
+
+    const pInfo = state.posts[deviceId] || {};
+    const maxD0 = pInfo.d0 || state.thresholds.sensor_height_d0 || 150;
+
+    state.chart = new Chart(ctx, {
+      type: 'line',
+      data: {
+        labels: labels,
+        datasets: [{
+          label: 'Tinggi Air (cm)',
+          data: waterData,
+          borderColor: '#06b6d4',
+          backgroundColor: gradient,
+          borderWidth: 2.5,
+          tension: 0.35,
+          fill: true,
+          pointRadius: 2,
+          pointHoverRadius: 5
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        animation: { duration: 300 },
+        scales: {
+          x: {
+            grid: { color: 'rgba(255, 255, 255, 0.05)' },
+            ticks: { color: '#94a3b8', font: { family: 'JetBrains Mono', size: 10 }, maxTicksLimit: 8 }
+          },
+          y: {
+            min: 0,
+            max: maxD0,
+            grid: { color: 'rgba(255, 255, 255, 0.08)' },
+            ticks: { color: '#94a3b8', font: { family: 'JetBrains Mono', size: 11 } }
+          }
+        },
+        plugins: {
+          legend: { display: false },
+          tooltip: {
+            backgroundColor: '#060911',
+            borderColor: '#06b6d4',
+            borderWidth: 1,
+            titleColor: '#e2e8f0',
+            bodyColor: '#38bdf8',
+            titleFont: { family: 'Inter' },
+            bodyFont: { family: 'JetBrains Mono' }
+          }
+        }
+      }
+    });
+  } catch (e) {
+    console.error('[Chart] Error loading history:', e);
+  }
+}
+
+function appendTelemetryToChart(deviceId, reading) {
+  if (state.selectedPost !== deviceId || !state.chart) return;
+
+  const timeLabel = reading.timestamp ? reading.timestamp.split(' ')[1] : '';
+  state.chart.data.labels.push(timeLabel);
+  state.chart.data.datasets[0].data.push(reading.tinggi_air);
+
+  if (state.chart.data.labels.length > 35) {
+    state.chart.data.labels.shift();
+    state.chart.data.datasets[0].data.shift();
+  }
+
+  state.chart.data.datasets[0].borderColor = reading.status === 'BAHAYA' ? '#ef4444' : (reading.status === 'WASPADA' ? '#f59e0b' : '#06b6d4');
+  state.chart.update('none');
+}
+
+// WebSocket Connection
+function connectWebSocket() {
+  const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  const wsUrl = `${protocol}//${window.location.host}/ws`;
+
+  state.ws = new WebSocket(wsUrl);
+
+  state.ws.onopen = () => {
+    console.log('[WS] Connected to FloodPing WebSocket');
+    const badge = document.getElementById('ws-status-badge');
+    if (badge) {
+      badge.className = 'w-2 h-2 rounded-full bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.8)]';
+      badge.title = 'WebSocket Connected (Zero-Lag)';
+    }
+  };
+
+  state.ws.onmessage = (event) => {
+    try {
+      const msg = JSON.parse(event.data);
+      handleWebSocketMessage(msg);
+    } catch (e) {
+      console.error('[WS] Parse error:', e);
+    }
+  };
+
+  state.ws.onclose = () => {
+    console.warn('[WS] Closed. Reconnecting in 2.5s...');
+    const badge = document.getElementById('ws-status-badge');
+    if (badge) {
+      badge.className = 'w-2 h-2 rounded-full bg-rose-500 animate-ping';
+      badge.title = 'Reconnecting...';
+    }
+    setTimeout(connectWebSocket, 2500);
+  };
+}
+
+function handleWebSocketMessage(msg) {
+  if (msg.type === 'INITIAL_STATE') {
+    state.posts = msg.posts || {};
+    state.telemetry = msg.latest_telemetry || {};
+    state.thresholds = msg.thresholds || state.thresholds;
+    state.overrides = msg.overrides || {};
+    state.isAlarmActive = !!msg.is_alarm_active;
+
+    updateStationStrip();
+    updateDashboardHero();
+    updateWeatherWidget(msg.weather);
+    loadTelemetryChart(state.selectedPost);
+    updateKpiBar();
+    fetchDashboardRecentAlerts();
+
+    if (state.currentView === 'settings') {
+      renderSettingsPostsManagement();
+      updateSimulatorTargetDropdown();
+    }
+
+    if (state.isAlarmActive || window.location.search.includes('alarm=1')) {
+      triggerEmergencyOverlay(true);
+    }
+  } else if (msg.type === 'POSTS_UPDATED') {
+    state.posts = msg.posts || {};
+    if (!state.posts[state.selectedPost]) {
+      state.selectedPost = Object.keys(state.posts)[0] || 'POS-01';
+    }
+    updateStationStrip();
+    updateDashboardHero();
+    updateKpiBar();
+    if (state.currentView === 'posts') renderPostsList();
+    if (state.currentView === 'settings') {
+      renderSettingsPostsManagement();
+      updateSimulatorTargetDropdown();
+    }
+  } else if (msg.type === 'TELEMETRY_UPDATE') {
+    const devId = msg.device_id;
+    state.telemetry[devId] = msg.data;
+
+    updateStationStrip();
+    updateKpiBar();
+    if (devId === state.selectedPost) {
+      updateDashboardHero();
+      appendTelemetryToChart(devId, msg.data);
+    }
+
+    if (msg.is_alarm_active && !state.isAlarmActive) {
+      state.isAlarmActive = true;
+      triggerEmergencyOverlay(true, devId, msg.data);
+    }
+  } else if (msg.type === 'STATUS_TRANSITION') {
+    console.log(`[Alert] ${msg.device_id} transitioned: ${msg.old_status} -> ${msg.new_status}`);
+    fetchDashboardRecentAlerts();
+    updateKpiBar();
+    
+    if (msg.new_status === 'BAHAYA') {
+      state.isAlarmActive = true;
+      triggerEmergencyOverlay(true, msg.device_id, {
+        tinggi_air: msg.tinggi_air,
+        hujan_persen: msg.hujan_persen || 85,
+        timestamp: new Date().toLocaleTimeString('id-ID') + ' WIB'
+      });
+      showToast('BAHAYA BANJIR!', `${msg.station_name || msg.device_id}: Air meluap melebihi batas bahaya!`, 'danger', 6000);
+    } else if (msg.new_status === 'SIAGA' || msg.new_status === 'WASPADA') {
+      playWarningPing();
+      const toastType = msg.new_status === 'WASPADA' ? 'warning' : 'info';
+      showToast(`Status ${msg.new_status}`, `${msg.station_name || msg.device_id}: ${msg.message || 'Perubahan kondisi air terdeteksi.'}`, toastType);
+    }
+  } else if (msg.type === 'ALARM_ACKNOWLEDGED') {
+    state.isAlarmActive = false;
+    triggerEmergencyOverlay(false);
+  } else if (msg.type === 'CONFIG_UPDATE') {
+    state.thresholds = msg.thresholds;
+    if (state.chart) {
+      state.chart.options.scales.y.max = state.thresholds.sensor_height_d0 || 150;
+      state.chart.update();
+    }
+    updateDashboardHero();
+  }
+}
+      state.chart.options.scales.y.max = state.thresholds.sensor_height_d0 || 150;
+      state.chart.update();
+    }
+  }
+}
+
+// Render "Daftar Pos" (Stations List View)
+async function renderPostsList() {
+  const container = document.getElementById('posts-list-cards');
+  if (!container) return;
+
+  try {
+    const resp = await fetch('/api/v1/posts');
+    const posts = await resp.json();
+
+    let html = '';
+    posts.forEach(p => {
+      const badge = getStatusBadge(p.status);
+      const isLive = p.type === 'hardware';
+      const t = p.telemetry || {};
+
+      html += `
+        <div class="glass-card p-5 rounded-2xl space-y-4">
+          <div class="flex items-start justify-between">
+            <div class="space-y-1">
+              <div class="flex items-center space-x-2">
+                <span class="font-extrabold text-lg text-slate-100">${p.device_id}</span>
+                <span class="text-xs px-2.5 py-0.5 rounded-full ${isLive ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30' : 'bg-purple-500/20 text-purple-300 border border-purple-500/30'} font-semibold">
+                  ${isLive ? 'LIVE HARDWARE (ESP32-C3)' : 'DUMMY SIMULATION'}
+                </span>
+                <span class="text-xs px-2.5 py-0.5 rounded-full ${p.is_online ? 'bg-emerald-500/10 text-emerald-400' : 'bg-slate-700 text-slate-400'}">
+                  ${p.is_online ? '● Online' : '○ Standby'}
+                </span>
+              </div>
+              <h3 class="font-bold text-slate-200">${p.name}</h3>
+              <p class="text-xs text-slate-400">Koordinat: ${p.lat}, ${p.lon} • Batas Ketinggian Sensor (d0): ${p.d0} cm</p>
+            </div>
+            <span class="inline-flex items-center space-x-1.5 text-xs font-black px-3 py-1 rounded-full ${badge.badgeBg} border ${badge.glow}">
+              <i data-lucide="${badge.icon}" class="w-3.5 h-3.5 stroke-[2]"></i>
+              <span>${badge.text}</span>
+            </span>
+          </div>
+
+          <!-- Sensor Snapshot -->
+          <div class="grid grid-cols-4 gap-2 text-center p-3 rounded-xl bg-slate-950/70 border border-white/5">
+            <div>
+              <div class="text-[10px] text-slate-400 font-medium">TINGGI AIR</div>
+              <div class="text-base font-extrabold font-mono text-cyan-400 tabular-nums">${t.tinggi_air !== undefined ? t.tinggi_air.toFixed(1) : '--'} <span class="text-xs font-sans font-normal text-slate-400">cm</span></div>
+            </div>
+            <div>
+              <div class="text-[10px] text-slate-400 font-medium">HUJAN</div>
+              <div class="text-base font-extrabold font-mono text-blue-400 tabular-nums">${t.hujan_persen !== undefined ? t.hujan_persen.toFixed(0) : '--'}%</div>
+            </div>
+            <div>
+              <div class="text-[10px] text-slate-400 font-medium">SUHU</div>
+              <div class="text-base font-extrabold font-mono text-slate-200 tabular-nums">${t.suhu !== undefined ? t.suhu.toFixed(1) : '--'}°C</div>
+            </div>
+            <div>
+              <div class="text-[10px] text-slate-400 font-medium">LEMBAP</div>
+              <div class="text-base font-extrabold font-mono text-slate-200 tabular-nums">${t.kelembapan !== undefined ? t.kelembapan.toFixed(0) : '--'}%</div>
+            </div>
+          </div>
+
+          <!-- Quick Action Buttons -->
+          <div class="flex items-center justify-between pt-2 border-t border-white/10">
+            <button onclick="selectPost('${p.device_id}'); switchView('dashboard');" class="text-xs font-bold text-cyan-400 hover:text-cyan-300 flex items-center space-x-1.5 transition-all">
+              <span>Buka di Dashboard Utama &rarr;</span>
+            </button>
+            <div class="text-[11px] text-slate-500">
+              ${p.override ? `<span class="text-amber-400 font-bold">Override: ${p.override}</span>` : 'Mode: Otomatis'}
+            </div>
+          </div>
+        </div>
+      `;
+    });
+
+    container.innerHTML = html;
+    lucide.createIcons({ root: container });
+  } catch (e) {
+    console.error('[Posts] Error:', e);
+  }
+}
+
+// Fetch and Render Log Panel
+async function fetchLogs() {
+  const container = document.getElementById('log-table-body');
+  if (!container) return;
+
+  const filterDevice = document.getElementById('log-filter-device')?.value || '';
+  const filterStatus = document.getElementById('log-filter-status')?.value || '';
+
+  let url = `/api/v1/logs?limit=80`;
+  if (filterDevice) url += `&device_id=${filterDevice}`;
+  if (filterStatus) url += `&status=${filterStatus}`;
+
+  try {
+    const resp = await fetch(url);
+    const logs = await resp.json();
+
+    if (!logs || logs.length === 0) {
+      container.innerHTML = `<tr><td colspan="6" class="p-4 text-center text-slate-500">Belum ada riwayat telemetri.</td></tr>`;
+      return;
+    }
+
+    let html = '';
+    logs.forEach(l => {
+      const badge = getStatusBadge(l.status);
+      html += `
+        <tr class="border-b border-white/5 hover:bg-slate-800/40 text-xs transition-colors">
+          <td class="p-3.5 font-mono text-slate-400 tabular-nums">${l.timestamp || '--'}</td>
+          <td class="p-3.5 font-bold text-slate-200">${l.device_id}</td>
+          <td class="p-3.5 font-mono font-bold text-cyan-400 tabular-nums">${l.tinggi_air !== null ? l.tinggi_air.toFixed(1) : '--'} cm</td>
+          <td class="p-3.5 font-mono text-blue-400 tabular-nums">${l.hujan_persen !== null ? l.hujan_persen.toFixed(0) : '--'}%</td>
+          <td class="p-3.5 text-slate-300 tabular-nums">${l.suhu !== null ? l.suhu.toFixed(1) : '--'}°C / ${l.kelembapan !== null ? l.kelembapan.toFixed(0) : '--'}%</td>
+          <td class="p-3.5">
+            <span class="inline-flex items-center space-x-1 px-2.5 py-0.5 rounded-full text-[10px] font-black ${badge.badgeBg} border">
+              <i data-lucide="${badge.icon}" class="w-3 h-3 stroke-[2]"></i>
+              <span>${badge.text}</span>
+            </span>
+          </td>
+        </tr>
+      `;
+    });
+
+    container.innerHTML = html;
+    lucide.createIcons({ root: container });
+  } catch (e) {
+    console.error('[Logs] Error:', e);
+  }
+}
+
+// ==========================================
+// PENGATURAN: MANAJEMEN POS & DUMMY CONTROLLER
+// ==========================================
+
+async function renderSettingsPostsManagement() {
+  const container = document.getElementById('settings-posts-list');
+  if (!container) return;
+
+  try {
+    const resp = await fetch('/api/v1/posts');
+    const posts = await resp.json();
+
+    let html = '';
+    posts.forEach(p => {
+      const isDummy = p.type === 'dummy';
+      const dummyCfg = p.dummy_config || {
+        tinggi_air: 15.0,
+        hujan_persen: 5.0,
+        suhu: 28.0,
+        kelembapan: 70.0,
+        auto_fluctuate: true
+      };
+
+      html += `
+        <div id="post-card-${p.device_id}" class="glass-card p-4 rounded-xl border border-white/10 space-y-4">
+          <!-- Card Header: ID, Name, Actions -->
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-white/10 pb-3">
+            <div class="space-y-0.5">
+              <div class="flex items-center space-x-2">
+                <span class="font-black text-sm text-white">${p.device_id}</span>
+                <span class="text-[10px] px-2 py-0.5 rounded-full ${isDummy ? 'bg-purple-500/20 text-purple-300 border border-purple-500/30' : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'} font-bold">
+                  ${isDummy ? 'MODE DUMMY' : 'MODE LIVE ESP32'}
+                </span>
+                <span class="text-[10px] text-slate-400">Sensor d0: ${p.d0} cm • Coords: ${p.lat}, ${p.lon}</span>
+              </div>
+              <h4 class="font-bold text-slate-200 text-xs">${p.name}</h4>
+            </div>
+
+            <!-- Delete Post Action -->
+            <div class="flex items-center space-x-2">
+              <button onclick="deletePostPrompt('${p.device_id}', '${p.name}')" class="px-3 py-1.5 rounded-lg bg-red-950/50 hover:bg-red-900/70 text-red-300 border border-red-800/60 text-xs font-semibold flex items-center space-x-1.5 transition-all">
+                <i data-lucide="trash-2" class="w-3.5 h-3.5 stroke-[1.75]"></i>
+                <span>Hapus Pos</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Mode Switcher Controls -->
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+            <div class="flex items-center space-x-1.5 text-slate-300 font-semibold">
+              <i data-lucide="cpu" class="w-4 h-4 text-cyan-400 stroke-[1.75]"></i>
+              <span>Mode Operasi Stasiun:</span>
+            </div>
+            <div class="inline-flex rounded-xl bg-slate-950/80 p-1 border border-white/10">
+              <button onclick="updatePostMode('${p.device_id}', 'hardware')" 
+                      class="px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center space-x-1.5 ${!isDummy ? 'bg-emerald-600 text-white shadow-md' : 'text-slate-400 hover:text-white'}">
+                <i data-lucide="cpu" class="w-3.5 h-3.5 stroke-[1.75]"></i>
+                <span>Mode LIVE ESP32</span>
+              </button>
+              <button onclick="updatePostMode('${p.device_id}', 'dummy')" 
+                      class="px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center space-x-1.5 ${isDummy ? 'bg-purple-600 text-white shadow-md' : 'text-slate-400 hover:text-white'}">
+                <i data-lucide="sliders" class="w-3.5 h-3.5 stroke-[1.75]"></i>
+                <span>Mode DUMMY</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Dummy Controller Panel (Visible when Mode is DUMMY) -->
+          ${isDummy ? `
+            <div class="p-4 rounded-xl bg-slate-950/70 border border-purple-500/20 space-y-3.5 text-xs">
+              <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-white/5 pb-2">
+                <div class="flex items-center space-x-1.5">
+                  <i data-lucide="sliders" class="w-4 h-4 text-purple-400 stroke-[1.75]"></i>
+                  <span class="font-bold text-purple-300">Kontrol Fine-Tuning Simulator:</span>
+                </div>
+                
+                <!-- Auto Fluctuasi Toggle -->
+                <label class="flex items-center space-x-2 cursor-pointer bg-slate-900/80 px-3 py-1.5 rounded-lg border border-white/10">
+                  <input id="autofluc-${p.device_id}" type="checkbox" ${dummyCfg.auto_fluctuate ? 'checked' : ''} 
+                         class="w-4 h-4 rounded border-slate-700 text-purple-500 focus:ring-0">
+                  <span class="font-bold text-slate-200">Fluktuasi Otomatis (Naik-Turun Tiap 3s)</span>
+                </label>
+              </div>
+
+              <!-- Sliders & Inputs for Baseline Values -->
+              <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
+                <!-- Water Height Baseline -->
+                <div class="space-y-1.5 p-2.5 rounded-lg bg-slate-900/60 border border-white/5">
+                  <div class="flex justify-between items-center text-[11px]">
+                    <span class="text-cyan-400 font-bold">Rata-Rata Air</span>
+                    <span id="val-water-${p.device_id}" class="font-mono font-bold text-white tabular-nums">${dummyCfg.tinggi_air} cm</span>
+                  </div>
+                  <input id="range-water-${p.device_id}" type="range" min="0" max="${p.d0 || 150}" step="0.5" value="${dummyCfg.tinggi_air}" 
+                         oninput="syncSliderVal('${p.device_id}', 'water', 'cm')" class="w-full">
+                  <input id="num-water-${p.device_id}" type="number" step="0.5" value="${dummyCfg.tinggi_air}"
+                         oninput="syncInputVal('${p.device_id}', 'water', 'cm')" class="glass-input w-full rounded-md px-2 py-1 text-white font-mono text-center tabular-nums">
+                </div>
+
+                <!-- Rain Baseline -->
+                <div class="space-y-1.5 p-2.5 rounded-lg bg-slate-900/60 border border-white/5">
+                  <div class="flex justify-between items-center text-[11px]">
+                    <span class="text-blue-400 font-bold">Rata-Rata Hujan</span>
+                    <span id="val-rain-${p.device_id}" class="font-mono font-bold text-white tabular-nums">${dummyCfg.hujan_persen}%</span>
+                  </div>
+                  <input id="range-rain-${p.device_id}" type="range" min="0" max="100" step="1" value="${dummyCfg.hujan_persen}" 
+                         oninput="syncSliderVal('${p.device_id}', 'rain', '%')" class="w-full">
+                  <input id="num-rain-${p.device_id}" type="number" step="1" value="${dummyCfg.hujan_persen}"
+                         oninput="syncInputVal('${p.device_id}', 'rain', '%')" class="glass-input w-full rounded-md px-2 py-1 text-white font-mono text-center tabular-nums">
+                </div>
+
+                <!-- Temperature Baseline -->
+                <div class="space-y-1.5 p-2.5 rounded-lg bg-slate-900/60 border border-white/5">
+                  <div class="flex justify-between items-center text-[11px]">
+                    <span class="text-amber-400 font-bold">Rata-Rata Suhu</span>
+                    <span id="val-temp-${p.device_id}" class="font-mono font-bold text-white tabular-nums">${dummyCfg.suhu}°C</span>
+                  </div>
+                  <input id="range-temp-${p.device_id}" type="range" min="15" max="45" step="0.5" value="${dummyCfg.suhu}" 
+                         oninput="syncSliderVal('${p.device_id}', 'temp', '°C')" class="w-full">
+                  <input id="num-temp-${p.device_id}" type="number" step="0.5" value="${dummyCfg.suhu}"
+                         oninput="syncInputVal('${p.device_id}', 'temp', '°C')" class="glass-input w-full rounded-md px-2 py-1 text-white font-mono text-center tabular-nums">
+                </div>
+
+                <!-- Humidity Baseline -->
+                <div class="space-y-1.5 p-2.5 rounded-lg bg-slate-900/60 border border-white/5">
+                  <div class="flex justify-between items-center text-[11px]">
+                    <span class="text-emerald-400 font-bold">Rata-Rata Lembap</span>
+                    <span id="val-hum-${p.device_id}" class="font-mono font-bold text-white tabular-nums">${dummyCfg.kelembapan}%</span>
+                  </div>
+                  <input id="range-hum-${p.device_id}" type="range" min="20" max="100" step="1" value="${dummyCfg.kelembapan}" 
+                         oninput="syncSliderVal('${p.device_id}', 'hum', '%')" class="w-full">
+                  <input id="num-hum-${p.device_id}" type="number" step="1" value="${dummyCfg.kelembapan}"
+                         oninput="syncInputVal('${p.device_id}', 'hum', '%')" class="glass-input w-full rounded-md px-2 py-1 text-white font-mono text-center tabular-nums">
+                </div>
+              </div>
+
+              <!-- Save Dummy Controller Config Button -->
+              <div class="flex justify-end pt-1">
+                <button onclick="saveDummyConfig('${p.device_id}')" class="px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-bold text-xs flex items-center space-x-1.5 shadow-md shadow-purple-600/30 transition-all">
+                  <i data-lucide="save" class="w-3.5 h-3.5 stroke-[1.75]"></i>
+                  <span>Terapkan Pengaturan Dummy (${p.device_id})</span>
+                </button>
+              </div>
+            </div>
+          ` : `
+            <div class="p-3 rounded-xl bg-emerald-950/30 border border-emerald-500/20 text-xs text-emerald-300 flex items-center justify-between">
+              <span class="flex items-center space-x-2">
+                <i data-lucide="wifi" class="w-4 h-4 text-emerald-400 stroke-[1.75]"></i>
+                <span>Pos ini menerima pembacaan sensor langsung dari hardware ESP32 melalui WiFi HTTP POST atau direct USB Serial.</span>
+              </span>
+              <span class="px-2 py-0.5 rounded bg-emerald-500/20 font-bold">LIVE TELEMETRY</span>
+            </div>
+          `}
+        </div>
+      `;
+    });
+
+    container.innerHTML = html;
+    lucide.createIcons({ root: container });
+  } catch (e) {
+    console.error('[Settings Posts] Error:', e);
+  }
+}
+
+// Synchronize Range Slider and Number Input
+function syncSliderVal(deviceId, param, unit) {
+  const range = document.getElementById(`range-${param}-${deviceId}`);
+  const num = document.getElementById(`num-${param}-${deviceId}`);
+  const label = document.getElementById(`val-${param}-${deviceId}`);
+  if (range && num && label) {
+    num.value = range.value;
+    label.textContent = `${range.value} ${unit}`;
+  }
+}
+
+function syncInputVal(deviceId, param, unit) {
+  const range = document.getElementById(`range-${param}-${deviceId}`);
+  const num = document.getElementById(`num-${param}-${deviceId}`);
+  const label = document.getElementById(`val-${param}-${deviceId}`);
+  if (range && num && label) {
+    range.value = num.value;
+    label.textContent = `${num.value} ${unit}`;
+  }
+}
+
+// Switch Post Mode live between hardware and dummy
+async function updatePostMode(deviceId, newType) {
+  try {
+    const resp = await fetch(`/api/v1/posts/${deviceId}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ type: newType })
+    });
+    const res = await resp.json();
+    if (res.ok) {
+      if (state.posts[deviceId]) {
+        state.posts[deviceId].type = newType;
+      }
+      showToast('Mode Berubah', `Pos ${deviceId} beralih ke Mode ${newType.toUpperCase()}.`, 'success');
+      renderSettingsPostsManagement();
+      updateStationStrip();
+      updateDashboardHero();
+    }
+  } catch (e) {
+    showToast('Gagal Ubah Mode', String(e), 'danger');
+  }
+}
+
+// Save Dummy Baseline and Auto-fluctuation settings
+async function saveDummyConfig(deviceId) {
+  const autoFluc = document.getElementById(`autofluc-${deviceId}`)?.checked ?? true;
+  const water = parseFloat(document.getElementById(`num-water-${deviceId}`)?.value || 15.0);
+  const rain = parseFloat(document.getElementById(`num-rain-${deviceId}`)?.value || 5.0);
+  const temp = parseFloat(document.getElementById(`num-temp-${deviceId}`)?.value || 28.0);
+  const hum = parseFloat(document.getElementById(`num-hum-${deviceId}`)?.value || 70.0);
+
+  const payload = {
+    dummy_config: {
+      tinggi_air: water,
+      hujan_persen: rain,
+      suhu: temp,
+      kelembapan: hum,
+      auto_fluctuate: autoFluc
+    }
+  };
+
+  try {
+    const resp = await fetch(`/api/v1/posts/${deviceId}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const res = await resp.json();
+    if (res.ok) {
+      showToast('Dummy Tersimpan', `Pengaturan baseline pos ${deviceId} berhasil disinkronkan langsung ke simulator.`, 'success');
+      renderSettingsPostsManagement();
+    } else {
+      showToast('Gagal Menyimpan', String(res.detail || 'Error'), 'danger');
+    }
+  } catch (e) {
+    showToast('Error', 'Gagal menyimpan: ' + e, 'danger');
+  }
+}
+
+// Delete Post Action
+async function deletePostPrompt(deviceId, name) {
+  const ok = confirm(`Hapus pos pemantauan ${deviceId} (${name})? Data telemetri terkait akan dinonaktifkan.`);
+  if (!ok) return;
+
+  try {
+    const resp = await fetch(`/api/v1/posts/${deviceId}`, { method: 'DELETE' });
+    const res = await resp.json();
+    if (res.ok) {
+      delete state.posts[deviceId];
+      delete state.telemetry[deviceId];
+      if (state.selectedPost === deviceId) {
+        state.selectedPost = Object.keys(state.posts)[0] || 'POS-01';
+      }
+      showToast('Pos Dihapus', `Pos pemantauan ${deviceId} berhasil dihapus.`, 'info');
+      renderSettingsPostsManagement();
+      updateStationStrip();
+      updateDashboardHero();
+    } else {
+      showToast('Gagal Menghapus', String(res.detail || 'Error'), 'danger');
+    }
+  } catch (e) {
+    showToast('Error', 'Gagal menghapus pos: ' + e, 'danger');
+  }
+}
+
+// Add Post Modal Handlers
+function openAddPostModal() {
+  const m = document.getElementById('modal-add-post');
+  if (m) {
+    m.classList.remove('hidden');
+    m.classList.add('flex');
+    lucide.createIcons({ root: m });
+  }
+}
+
+function closeAddPostModal() {
+  const m = document.getElementById('modal-add-post');
+  if (m) {
+    m.classList.add('hidden');
+    m.classList.remove('flex');
+  }
+}
+
+function toggleNewPostDummyFields() {
+  const type = document.getElementById('new-post-type')?.value;
+  const dummySection = document.getElementById('new-post-dummy-fields');
+  if (dummySection) {
+    if (type === 'hardware') {
+      dummySection.classList.add('hidden');
+    } else {
+      dummySection.classList.remove('hidden');
+    }
+  }
+}
+
+async function submitAddPost(event) {
+  event.preventDefault();
+  const devId = document.getElementById('new-post-id')?.value.trim().toUpperCase();
+  const name = document.getElementById('new-post-name')?.value.trim();
+  const type = document.getElementById('new-post-type')?.value || 'dummy';
+  const lat = parseFloat(document.getElementById('new-post-lat')?.value || -6.42);
+  const lon = parseFloat(document.getElementById('new-post-lon')?.value || 106.73);
+  const d0 = parseFloat(document.getElementById('new-post-d0')?.value || 150.0);
+
+  const autoFluc = document.getElementById('new-post-autofluc')?.checked ?? true;
+  const water = parseFloat(document.getElementById('new-post-water')?.value || 15.0);
+  const rain = parseFloat(document.getElementById('new-post-rain')?.value || 5.0);
+  const temp = parseFloat(document.getElementById('new-post-temp')?.value || 28.0);
+  const hum = parseFloat(document.getElementById('new-post-hum')?.value || 70.0);
+
+  const payload = {
+    device_id: devId,
+    name: name,
+    type: type,
+    lat: lat,
+    lon: lon,
+    d0: d0,
+    status: 'AMAN',
+    dummy_config: {
+      tinggi_air: water,
+      hujan_persen: rain,
+      suhu: temp,
+      kelembapan: hum,
+      auto_fluctuate: autoFluc
+    }
+  };
+
+  try {
+    const resp = await fetch('/api/v1/posts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const res = await resp.json();
+    if (res.ok) {
+      showToast('Pos Berhasil Didaftarkan', `Pos ${devId} (${name}) aktif dalam sistem.`, 'success');
+      closeAddPostModal();
+      document.getElementById('form-add-post')?.reset();
+
+      state.selectedPost = devId;
+      renderSettingsPostsManagement();
+      updateStationStrip();
+      updateDashboardHero();
+    } else {
+      showToast('Gagal Menambah Pos', String(res.detail || 'Error'), 'danger');
+    }
+  } catch (e) {
+    showToast('Error', 'Gagal menambah pos: ' + e, 'danger');
+  }
+}
+
+// Fetch and Setup Settings Panel
+async function fetchSettings() {
+  try {
+    const resp = await fetch('/api/v1/config');
+    const cfg = await resp.json();
+
+    state.apiKey = cfg.api_key;
+    state.thresholds = cfg.thresholds;
+
+    const elKey = document.getElementById('setting-api-key');
+    if (elKey) elKey.value = cfg.api_key || '';
+
+    const elThWaspada = document.getElementById('setting-th-waspada');
+    const elThBahaya = document.getElementById('setting-th-bahaya');
+    const elThRain = document.getElementById('setting-th-rain');
+    const elThD0 = document.getElementById('setting-th-d0');
+
+    if (elThWaspada) elThWaspada.value = cfg.thresholds?.batas_waspada || 30.0;
+    if (elThBahaya) elThBahaya.value = cfg.thresholds?.batas_bahaya || 60.0;
+    if (elThRain) elThRain.value = cfg.thresholds?.batas_siaga_hujan || 20.0;
+    if (elThD0) elThD0.value = cfg.thresholds?.sensor_height_d0 || 150.0;
+
+    loadSerialPorts();
+  } catch (e) {
+    console.error('[Settings] Error:', e);
+  }
+}
+
+// Save Thresholds
+async function saveThresholds(event) {
+  if (event) event.preventDefault();
+  const waspada = parseFloat(document.getElementById('setting-th-waspada')?.value);
+  const bahaya = parseFloat(document.getElementById('setting-th-bahaya')?.value);
+  const rain = parseFloat(document.getElementById('setting-th-rain')?.value);
+  const d0 = parseFloat(document.getElementById('setting-th-d0')?.value);
+
+  try {
+    const resp = await fetch('/api/v1/config/thresholds', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        batas_waspada: waspada,
+        batas_bahaya: bahaya,
+        batas_siaga_hujan: rain,
+        sensor_height_d0: d0
+      })
+    });
+    const res = await resp.json();
+    if (res.ok) {
+      state.thresholds = res.thresholds;
+      showToast('Ambang Batas Tersimpan', 'Ambang batas banjir berhasil disinkronkan ke seluruh sistem.', 'success');
+    }
+  } catch (e) {
+    showToast('Gagal Menyimpan', String(e), 'danger');
+  }
+}
+
+// Regenerate API Key
+async function regenerateApiKey() {
+  if (!confirm('Peringatan: Regenerasi API Key akan memutuskan koneksi ESP32 hingga firmware diperbarui. Lanjutkan?')) {
+    return;
+  }
+  try {
+    const resp = await fetch('/api/v1/config/regenerate-key', { method: 'POST' });
+    const res = await resp.json();
+    if (res.ok) {
+      state.apiKey = res.api_key;
+      const el = document.getElementById('setting-api-key');
+      if (el) el.value = res.api_key;
+      showToast('API Key Baru', 'API Key baru berhasil dibuat: ' + res.api_key, 'warning');
+    }
+  } catch (e) {
+    showToast('Gagal Regenerasi Key', String(e), 'danger');
+  }
+}
+
+function copyApiKey() {
+  const el = document.getElementById('setting-api-key');
+  if (el) {
+    navigator.clipboard.writeText(el.value).then(() => {
+      showToast('Tersalin', 'API Key rahasia disalin ke clipboard.', 'success');
+    });
+  }
+}
+
+// Serial Ports Loader & Connector
+async function loadSerialPorts() {
+  const select = document.getElementById('setting-serial-port');
+  if (!select) return;
+
+  try {
+    const resp = await fetch('/api/v1/serial/ports');
+    const ports = await resp.json();
+
+    select.innerHTML = '';
+    if (ports.length === 0) {
+      select.innerHTML = '<option value="">Tidak ada port COM terdeteksi</option>';
+      return;
+    }
+
+    ports.forEach(p => {
+      const opt = document.createElement('option');
+      opt.value = p.port;
+      opt.textContent = `${p.port} (${p.description})`;
+      select.appendChild(opt);
+    });
+  } catch (e) {
+    console.error('[Serial] Port list error:', e);
+  }
+}
+
+async function connectSerialPort() {
+  const select = document.getElementById('setting-serial-port');
+  const port = select?.value;
+  if (!port) {
+    showToast('Pilih Port', 'Silakan pilih port COM terlebih dahulu.', 'warning');
+    return;
+  }
+
+  try {
+    const resp = await fetch(`/api/v1/serial/connect?port=${port}&baudrate=115200`, { method: 'POST' });
+    const res = await resp.json();
+    if (res.ok) {
+      showToast('Serial Terhubung', `USB Serial terhubung pada ${port} (115200 Baud).`, 'success');
+    }
+  } catch (e) {
+    showToast('Serial Gagal', 'Gagal menghubungkan port serial: ' + e, 'danger');
+  }
+}
+
+// ==========================================
+// WEB PUSH NOTIFICATIONS & SERVICE WORKER
+// ==========================================
+
+function urlBase64ToUint8Array(base64String) {
+  const padding = '='.repeat((4 - base64String.length % 4) % 4);
+  const base64 = (base64String + padding)
+    .replace(/\-/g, '+')
+    .replace(/_/g, '/');
+
+  const rawData = window.atob(base64);
+  const outputArray = new Uint8Array(rawData.length);
+
+  for (let i = 0; i < rawData.length; ++i) {
+    outputArray[i] = rawData.charCodeAt(i);
+  }
+  return outputArray;
+}
+
+async function initServiceWorkerAndPush() {
+  if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
+    console.warn('[PWA] Push Notifications not supported in this browser context.');
+    updatePushSubscriptionUI(false, 'Tidak Didukung');
+    return;
+  }
+
+  try {
+    const registration = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+    console.log('[PWA] Service Worker registered with scope:', registration.scope);
+
+    navigator.serviceWorker.addEventListener('message', (event) => {
+      if (event.data?.type === 'ALARM_SILENCED') {
+        siren.stop();
+        triggerEmergencyOverlay(false);
+      } else if (event.data?.type === 'TRIGGER_ALARM_OVERLAY') {
+        triggerEmergencyOverlay(true);
+      }
+    });
+
+    const subscription = await registration.pushManager.getSubscription();
+    if (subscription) {
+      state.isPushSubscribed = true;
+      state.pushSubscription = subscription;
+      updatePushSubscriptionUI(true, 'Aktif Terdaftar');
+    } else {
+      state.isPushSubscribed = false;
+      updatePushSubscriptionUI(false, 'Belum Berlangganan');
+    }
+  } catch (e) {
+    console.warn('[PWA] Service Worker registration failed:', e);
+    if (!window.isSecureContext) {
+      updatePushSubscriptionUI(false, 'Fallback Local HTTP');
+    } else {
+      updatePushSubscriptionUI(false, 'Gagal: ' + (e.message || 'Error'));
+    }
+  }
+}
+
+async function subscribePushNotification() {
+  if (!('serviceWorker' in navigator) || !('Notification' in window)) {
+    showToast('Tidak Didukung', 'Browser ini tidak mendukung Service Worker / Push Notification.', 'warning');
+    return;
+  }
+
+  // 1. Explicitly request Notification permission FIRST so native browser popup is triggered
+  let permission;
+  try {
+    permission = await Notification.requestPermission();
+  } catch (permErr) {
+    console.warn('[Push] Error requesting Notification permission:', permErr);
+    permission = Notification.permission;
+  }
+
+  if (permission === 'denied') {
+    showToast('Izin Ditolak', 'Izin notifikasi diblokir oleh browser. Silakan aktifkan izin notifikasi di setelan situs untuk menerima peringatan.', 'warning', 6000);
+    updatePushSubscriptionUI(false, 'Izin Ditolak');
+    return;
+  }
+
+  if (permission === 'default') {
+    showToast('Izin Belum Diberikan', 'Silakan pilih "Izinkan" saat browser meminta izin untuk mengaktifkan notifikasi.', 'info');
+    return;
+  }
+
+  if (permission !== 'granted') {
+    return;
+  }
+
+  // 2. Perform Service Worker Subscription with VAPID Key
+  try {
+    const registration = await navigator.serviceWorker.ready;
+    let vapidKey = state.vapidPublicKey;
+
+    if (!vapidKey) {
+      const vResp = await fetch('/api/v1/vapid-public-key');
+      const vData = await vResp.json();
+      vapidKey = vData.public_key;
+      state.vapidPublicKey = vapidKey;
+    }
+
+    const convertedVapidKey = urlBase64ToUint8Array(vapidKey);
+    const subscription = await registration.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: convertedVapidKey
+    });
+
+    const resp = await fetch('/api/v1/subscribe', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(subscription.toJSON())
+    });
+
+    const res = await resp.json();
+    if (res.ok) {
+      state.isPushSubscribed = true;
+      state.pushSubscription = subscription;
+      updatePushSubscriptionUI(true, 'Aktif Terdaftar');
+      showToast('Push Aktif', 'PWA berhasil berlangganan notifikasi layar kunci & sirine darurat!', 'success');
+    } else {
+      throw new Error(res.detail || 'Gagal menyimpan subscription ke server.');
+    }
+  } catch (e) {
+    console.error('[Push] Subscription failed:', e);
+    showToast('Gagal Berlangganan', 'Gagal mendaftarkan push: ' + (e.message || e), 'danger');
+    if (!window.isSecureContext) {
+      updatePushSubscriptionUI(false, 'Fallback Local HTTP');
+    } else {
+      updatePushSubscriptionUI(false, 'Gagal: ' + (e.message || 'Error'));
+    }
+  }
+}
+
+async function sendTestPush() {
+  try {
+    const resp = await fetch('/api/v1/test-push', { method: 'POST' });
+    const res = await resp.json();
+    showToast('Uji Push Terkirim', res.message, 'success');
+  } catch (e) {
+    showToast('Uji Push Gagal', 'Gagal mengirim test push: ' + e, 'danger');
+  }
+}
+
+function updatePushSubscriptionUI(isSubscribed, label) {
+  const badge = document.getElementById('push-status-badge');
+  const btn = document.getElementById('btn-push-toggle');
+  if (badge) {
+    badge.textContent = label;
+    badge.className = isSubscribed
+      ? 'px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
+      : 'px-2.5 py-0.5 rounded-full text-xs font-bold bg-slate-800 text-slate-400 border border-white/10';
+  }
+  if (btn) {
+    const btnText = isSubscribed ? 'Perbarui Izin Push' : 'Aktifkan Push Notification';
+    btn.innerHTML = `<i data-lucide="bell" class="w-4 h-4 stroke-[1.75]"></i><span>${btnText}</span>`;
+    lucide.createIcons({ root: btn });
+  }
+}
+
+// Window Load Bootstrap
+window.addEventListener('DOMContentLoaded', () => {
+  // Navigation event listeners
+  document.querySelectorAll('[data-nav-target]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const target = btn.getAttribute('data-nav-target');
+      switchView(target);
+    });
+  });
+
+  // Explicitly activate dashboard active pill styling on load
+  switchView('dashboard');
+
+  // Check URL param ?alarm=1
+  if (window.location.search.includes('alarm=1')) {
+    setTimeout(() => {
+      triggerEmergencyOverlay(true);
+    }, 600);
+  }
+
+  // Connect WebSocket
+  connectWebSocket();
+
+  // Init PWA & Push
+  initServiceWorkerAndPush();
+
+  // Periodic weather update every 10 min
+  setInterval(async () => {
+    try {
+      const resp = await fetch('/api/v1/weather');
+      const w = await resp.json();
+      updateWeatherWidget(w);
+    } catch (e) {}
+  }, 600000);
+});

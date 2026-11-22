@@ -1,0 +1,67 @@
+{
+    "api_key": "FLOODPING-KEY-EE9D64607AA919FA5F211734ECA9F593",
+    "app_name": "FloodPing-Py",
+    "host": "0.0.0.0",
+    "port": 8000,
+    "location": {
+        "name": "Parung / Pamulang, Jawa Barat",
+        "latitude": -6.42,
+        "longitude": 106.73
+    },
+    "thresholds": {
+        "batas_siaga_hujan": 20.0,
+        "batas_waspada": 30.0,
+        "batas_bahaya": 60.0,
+        "sensor_height_d0": 150.0
+    },
+    "posts": {
+        "POS-01": {
+            "name": "Pos 1 \u2014 Jembatan Utama (LIVE ESP32-C3)",
+            "type": "hardware",
+            "lat": -6.418,
+            "lon": 106.732,
+            "d0": 150.0,
+            "status": "AMAN"
+        },
+        "POS-02": {
+            "name": "Pos 2 \u2014 Hulu Sungai / Pamulang (DUMMY)",
+            "type": "dummy",
+            "lat": -6.345,
+            "lon": 106.741,
+            "d0": 180.0,
+            "status": "SIAGA",
+            "dummy_config": {
+                "tinggi_air": 0,
+                "hujan_persen": 42,
+                "suhu": 27.8,
+                "kelembapan": 82,
+                "auto_fluctuate": true
+            }
+        },
+        "POS-03": {
+            "name": "Pos 3 \u2014 Hilir Drainase / Parung (DUMMY)",
+            "type": "dummy",
+            "lat": -6.442,
+            "lon": 106.718,
+            "d0": 120.0,
+            "status": "AMAN",
+            "dummy_config": {
+                "tinggi_air": 12.0,
+                "hujan_persen": 5.0,
+                "suhu": 29.5,
+                "kelembapan": 68.0,
+                "auto_fluctuate": true
+            }
+        }
+    },
+    "vapid": {
+        "public_key": "BGKTm0XpNoM4yRGqwBxFi7yq69tAW5kNym9ew-YWbrVxy4cP7_KS8MQL5O5gvZ4jGH-bw2P_5R69elKrZaT2rdM",
+        "private_key": "-----BEGIN PRIVATE KEY-----\nMIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgn6W43TWPsBVPW9fx\nRo/AAhH8IiXB1dR6+mUQ3SDDMcehRANCAARik5tF6TaDOMkRqsAcRYu8quvbQFuZ\nDcpvXsPmFm61ccuHD+/ykvDEC+TuYL2eIxh/m8Nj/+UevXpSq2Wk9q3T\n-----END PRIVATE KEY-----\n",
+        "email": "admin@floodping.dev"
+    },
+    "serial": {
+        "enabled": false,
+        "port": "COM5",
+        "baudrate": 115200
+    }
+}

@@ -111,13 +111,15 @@ async def process_telemetry_payload(data: Dict[str, Any], source: str = "HTTP") 
 
     # Update state & detect transitions
     old_status = device_last_status.get(device_id, "AMAN")
-    device_last_seen[device_id] = time.time()
+    if source in ("ESP32_HTTP", "SERIAL", "HTTP"):
+        device_last_seen[device_id] = time.time()
     device_last_status[device_id] = status
 
     # Station friendly name
     posts = app_config.get("posts", {})
     st_info = posts.get(device_id, {})
     station_name = st_info.get("name", device_id)
+    ptype = st_info.get("type", "hardware")
 
     # State transition alert trigger
     if old_status != status:
@@ -149,10 +151,12 @@ async def process_telemetry_payload(data: Dict[str, Any], source: str = "HTTP") 
         })
 
     # Broadcast live telemetry update to all connected WebSockets
+    is_node_online = True if ptype == "dummy" else ((time.time() - device_last_seen.get(device_id, 0) < 15.0) if device_last_seen.get(device_id, 0) > 0 else False)
     await ws_manager.broadcast({
         "type": "TELEMETRY_UPDATE",
         "device_id": device_id,
         "data": data,
+        "is_online": is_node_online,
         "is_alarm_active": notifier.is_any_alarm_active()
     })
 
@@ -407,6 +411,11 @@ async def simulate_status(payload: SimulateInput):
             dummy_config=post_info.get("dummy_config")
         )
         await process_telemetry_payload(sim_data, source="SIMULATOR_OVERRIDE")
+        await ws_manager.broadcast({
+            "type": "OVERRIDE_UPDATE",
+            "device_id": payload.device_id,
+            "status": payload.status if payload.status != "AUTO" else None
+        })
 
         return {
             "ok": True,
@@ -493,15 +502,16 @@ async def get_posts():
         override = overrides.get(pid)
 
         # Real connection status:
-        # A post is ONLINE if it is a dummy post, has an active simulation override,
-        # or has received real hardware telemetry within the last 15 seconds.
-        if ptype == "dummy" or override:
+        # A post is ONLINE if it is a dummy post, or has received real hardware telemetry within the last 15 seconds.
+        # Hardware nodes NEVER report is_online=True merely due to an active simulation override.
+        if ptype == "dummy":
             is_online = True
         else:
             is_online = (now - last_seen < 15.0) if last_seen > 0 else False
 
-        # If disconnected hardware: zero-out all telemetry and mark status OFFLINE
-        if not is_online:
+        # If disconnected hardware and NO override: zero-out all telemetry and mark status OFFLINE
+        # If simulation override is active: preserve simulated metrics for testing while keeping is_online=False
+        if not is_online and not override:
             latest = {
                 "device_id": pid,
                 "tinggi_air": 0.0,
@@ -784,13 +794,15 @@ async def websocket_endpoint(websocket: WebSocket):
         overrides = simulator.get_all_overrides()
         now = time.time()
 
-        # Zero-out disconnected hardware posts in initial latest_telemetry
+        # Zero-out disconnected hardware posts in initial latest_telemetry (unless active override)
+        enriched_posts = {}
         for pid, pdata in app_config.get("posts", {}).items():
             ptype = pdata.get("type", "hardware")
             override = overrides.get(pid)
             last_seen = device_last_seen.get(pid, 0)
-            is_online = True if (ptype == "dummy" or override) else ((now - last_seen < 15.0) if last_seen > 0 else False)
-            if not is_online:
+            is_online = True if ptype == "dummy" else ((now - last_seen < 15.0) if last_seen > 0 else False)
+            enriched_posts[pid] = {**pdata, "is_online": is_online}
+            if not is_online and not override:
                 latest_all[pid] = {
                     "device_id": pid,
                     "tinggi_air": 0.0,
@@ -805,7 +817,7 @@ async def websocket_endpoint(websocket: WebSocket):
 
         await websocket.send_json({
             "type": "INITIAL_STATE",
-            "posts": app_config.get("posts", {}),
+            "posts": enriched_posts,
             "latest_telemetry": latest_all,
             "thresholds": app_config.get("thresholds", {}),
             "weather": live_w,

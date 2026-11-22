@@ -294,8 +294,9 @@
             <h2 id="hero-station-title" class="text-xl md:text-2xl font-black text-white tracking-tight">Memuat...</h2>
           </div>
 
-          <!-- Hero Status Badge -->
-          <div class="flex items-center space-x-3">
+          <!-- Hero Status Badge & Connectivity -->
+          <div class="flex flex-wrap items-center gap-2.5">
+            <div id="hero-conn-badge"></div>
             <div id="hero-status-badge" class="inline-flex items-center space-x-2 px-4 py-2 rounded-full border text-sm font-extrabold bg-emerald-500/20 text-emerald-400 border-emerald-500/40">
               <span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
               <span>STATUS: AMAN</span>
@@ -832,6 +833,60 @@ int httpResponseCode = http.POST(payloadJson);
     </div>
 
   </main>
+
+  <!-- Modal Edit Pos -->
+  <div id="modal-edit-post" class="fixed inset-0 z-50 bg-black/75 backdrop-blur-md hidden items-center justify-center p-4">
+    <div class="glass-modal max-w-lg w-full rounded-2xl p-6 space-y-5 animate-in fade-in zoom-in-95 duration-200">
+      <div class="flex items-center justify-between border-b border-white/10 pb-4">
+        <div class="flex items-center space-x-2.5">
+          <div class="w-8 h-8 rounded-xl bg-cyan-500/20 border border-cyan-500/30 flex items-center justify-center text-cyan-400">
+            <i data-lucide="edit-3" class="w-4 h-4 stroke-[1.75]"></i>
+          </div>
+          <div>
+            <h3 class="text-base font-extrabold text-white">Edit Pos Pemantauan</h3>
+            <p id="edit-post-id-display" class="text-xs text-cyan-400 font-mono font-bold">POS-01</p>
+          </div>
+        </div>
+        <button onclick="closeEditPostModal()" class="p-1 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white transition-all">
+          <i data-lucide="x" class="w-5 h-5 stroke-[1.75]"></i>
+        </button>
+      </div>
+
+      <form id="form-edit-post" onsubmit="submitEditPost(event)" class="space-y-4 text-xs">
+        <input type="hidden" id="edit-post-id">
+
+        <div>
+          <label class="block text-slate-300 font-semibold mb-1">Nama Pos / Lokasi</label>
+          <input id="edit-post-name" type="text" required placeholder="Pos 1 — Witana Harja" class="glass-input w-full rounded-xl px-3 py-2 text-white focus:outline-none">
+        </div>
+
+        <div class="grid grid-cols-3 gap-3">
+          <div>
+            <label class="block text-slate-300 font-semibold mb-1">Latitude</label>
+            <input id="edit-post-lat" type="number" step="0.0001" required class="glass-input w-full rounded-xl px-3 py-2 text-white font-mono focus:outline-none tabular-nums">
+          </div>
+          <div>
+            <label class="block text-slate-300 font-semibold mb-1">Longitude</label>
+            <input id="edit-post-lon" type="number" step="0.0001" required class="glass-input w-full rounded-xl px-3 py-2 text-white font-mono focus:outline-none tabular-nums">
+          </div>
+          <div>
+            <label class="block text-slate-300 font-semibold mb-1">Tinggi Sensor d0 (cm)</label>
+            <input id="edit-post-d0" type="number" step="1" required class="glass-input w-full rounded-xl px-3 py-2 text-white font-mono focus:outline-none tabular-nums">
+          </div>
+        </div>
+
+        <div class="flex items-center justify-end space-x-2 pt-2 border-t border-white/10">
+          <button type="button" onclick="closeEditPostModal()" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-semibold transition-all">
+            Batal
+          </button>
+          <button type="submit" class="px-5 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-bold transition-all shadow-md shadow-cyan-600/30 flex items-center space-x-1.5">
+            <i data-lucide="check" class="w-4 h-4 stroke-[2]"></i>
+            <span>Simpan Perubahan</span>
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
 
   <!-- Modal Tambah Pos Baru -->
   <div id="modal-add-post" class="fixed inset-0 z-50 bg-black/75 backdrop-blur-md hidden items-center justify-center p-4">

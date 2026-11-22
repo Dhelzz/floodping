@@ -18,9 +18,9 @@ DEFAULT_CONFIG = {
     "host": "0.0.0.0",
     "port": 8000,
     "location": {
-        "name": "Parung / Pamulang, Jawa Barat",
-        "latitude": -6.42,
-        "longitude": 106.73
+        "name": "Pamulang, Tangerang Selatan",
+        "latitude": -6.3442,
+        "longitude": 106.7372
     },
     "thresholds": {
         "batas_siaga_hujan": 20.0,    # rain percent threshold for SIAGA
@@ -30,18 +30,18 @@ DEFAULT_CONFIG = {
     },
     "posts": {
         "POS-01": {
-            "name": "Pos 1 — Jembatan Utama",
+            "name": "Pos 1 — Witana Harja, Pamulang Barat",
             "type": "hardware",
-            "lat": -6.418,
-            "lon": 106.732,
+            "lat": -6.3489,
+            "lon": 106.7370,
             "d0": 150.0,
             "status": "AMAN"
         },
         "POS-02": {
-            "name": "Pos 2 — Hulu Sungai / Pamulang",
+            "name": "Pos 2 — Kampus Pusat, Pamulang Barat",
             "type": "dummy",
-            "lat": -6.345,
-            "lon": 106.741,
+            "lat": -6.3442,
+            "lon": 106.7372,
             "d0": 180.0,
             "status": "SIAGA",
             "dummy_config": {
@@ -53,10 +53,10 @@ DEFAULT_CONFIG = {
             }
         },
         "POS-03": {
-            "name": "Pos 3 — Hilir Drainase / Parung",
+            "name": "Pos 3 — Buaran / Kampus Viktor, Pamulang",
             "type": "dummy",
-            "lat": -6.442,
-            "lon": 106.718,
+            "lat": -6.3461,
+            "lon": 106.6915,
             "d0": 120.0,
             "status": "AMAN",
             "dummy_config": {

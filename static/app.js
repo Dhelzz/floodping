@@ -438,13 +438,16 @@ function updateStationStrip() {
     const tData = state.telemetry[pid] || {};
     const isDummy = pInfo.type === 'dummy';
     const isOverride = !!state.overrides[pid];
-    const isOnline = isDummy || isOverride || (tData.status !== 'OFFLINE' && tData.source !== 'OFFLINE' && pInfo.is_online !== false && (tData.timestamp !== null && tData.timestamp !== undefined));
+    // Hardware is only truly online if physical telemetry arrived within last 15s (never merely from simulation override)
+    const isHardwareOnline = !isDummy && (pInfo.is_online === true || (tData.source && ['ESP32_HTTP', 'SERIAL', 'HTTP'].includes(tData.source) && tData.status !== 'OFFLINE' && pInfo.is_online !== false));
+    const isRealOnline = isDummy || isHardwareOnline;
+    const hasActiveData = isRealOnline || isOverride;
 
-    const status = isOnline ? (tData.status || pInfo.status || 'AMAN') : 'OFFLINE';
+    const status = hasActiveData ? (tData.status || pInfo.status || 'AMAN') : 'OFFLINE';
     const badge = getStatusBadge(status);
     const isSelected = state.selectedPost === pid;
 
-    const displayWater = isOnline && tData.tinggi_air !== undefined ? tData.tinggi_air.toFixed(1) : '0.0';
+    const displayWater = hasActiveData && tData.tinggi_air !== undefined ? tData.tinggi_air.toFixed(1) : '0.0';
 
     html += `
       <div onclick="selectPost('${pid}')" 
@@ -454,10 +457,10 @@ function updateStationStrip() {
           <div>
             <div class="flex items-center space-x-1.5">
               <span class="font-bold text-sm text-slate-100">${pid}</span>
-              ${isOnline 
+              ${isRealOnline 
                 ? '<span class="text-[9px] px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 font-bold border border-emerald-500/30 flex items-center space-x-1"><span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span><span>ONLINE</span></span>'
                 : '<span class="text-[9px] px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-300 font-bold border border-rose-500/30 flex items-center space-x-1"><span class="w-1.5 h-1.5 rounded-full bg-rose-400"></span><span>TERPUTUS</span></span>'}
-              ${isOverride ? '<span class="text-[9px] px-1.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 font-bold border border-amber-500/30">OVERRIDE</span>' : ''}
+              ${isOverride ? '<span class="text-[9px] px-1.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 font-bold border border-amber-500/30 flex items-center space-x-1"><i data-lucide="flask-conical" class="w-2.5 h-2.5 stroke-[2]"></i><span>UJI SIMULASI</span></span>' : ''}
             </div>
             <div class="text-xs text-slate-400 truncate max-w-[140px] sm:max-w-[200px]">${pInfo.name || pid}</div>
           </div>
@@ -485,9 +488,11 @@ function updateDashboardHero() {
 
   const isDummy = pInfo.type === 'dummy';
   const isOverride = !!state.overrides[pid];
-  const isOnline = isDummy || isOverride || (tData.status !== 'OFFLINE' && tData.source !== 'OFFLINE' && pInfo.is_online !== false && (tData.timestamp !== null && tData.timestamp !== undefined));
+  const isHardwareOnline = !isDummy && (pInfo.is_online === true || (tData.source && ['ESP32_HTTP', 'SERIAL', 'HTTP'].includes(tData.source) && tData.status !== 'OFFLINE' && pInfo.is_online !== false));
+  const isRealOnline = isDummy || isHardwareOnline;
+  const hasActiveData = isRealOnline || isOverride;
 
-  const status = isOnline ? (tData.status || pInfo.status || 'AMAN') : 'OFFLINE';
+  const status = hasActiveData ? (tData.status || pInfo.status || 'AMAN') : 'OFFLINE';
   const badge = getStatusBadge(status);
 
   // Station titles
@@ -496,13 +501,28 @@ function updateDashboardHero() {
   if (elTitle) elTitle.textContent = `${pid} — ${pInfo.name || 'Monitoring Node'}`;
   if (elSub) elSub.textContent = `Sensor Tinggi d0: ${pInfo.d0 || 150} cm • Koordinat: ${pInfo.lat || '-'}, ${pInfo.lon || '-'}`;
 
-  // Status Badge Hero
+  // Hero Connectivity & Status Badges
+  const elConn = document.getElementById('hero-conn-badge');
+  if (elConn) {
+    if (isRealOnline) {
+      elConn.innerHTML = '<span class="text-xs px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-300 font-bold border border-emerald-500/30 flex items-center space-x-1.5"><span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span><span>ONLINE</span></span>';
+    } else {
+      elConn.innerHTML = `
+        <div class="flex items-center space-x-1.5">
+          <span class="text-xs px-2.5 py-1 rounded-full bg-rose-500/15 text-rose-300 font-bold border border-rose-500/30 flex items-center space-x-1.5"><span class="w-2 h-2 rounded-full bg-rose-400"></span><span>TERPUTUS</span></span>
+          ${isOverride ? '<span class="text-xs px-2.5 py-1 rounded-full bg-amber-500/20 text-amber-300 font-bold border border-amber-500/30 flex items-center space-x-1"><i data-lucide="flask-conical" class="w-3.5 h-3.5 stroke-[2]"></i><span>UJI SIMULASI</span></span>' : ''}
+        </div>
+      `;
+    }
+    lucide.createIcons({ root: elConn });
+  }
+
   const elStatusBadge = document.getElementById('hero-status-badge');
   if (elStatusBadge) {
     elStatusBadge.className = `inline-flex items-center space-x-2 px-4 py-1.5 rounded-full border text-sm font-extrabold ${badge.badgeBg} ${badge.glow}`;
     elStatusBadge.innerHTML = `
       <i data-lucide="${badge.icon}" class="w-4 h-4 stroke-[2]"></i>
-      <span>STATUS: ${isOnline ? badge.text : 'TERPUTUS (OFFLINE)'}</span>
+      <span>STATUS: ${hasActiveData ? badge.text : 'TERPUTUS (OFFLINE)'}</span>
     `;
     lucide.createIcons({ root: elStatusBadge });
   }
@@ -537,8 +557,8 @@ function updateDashboardHero() {
   if (lblB) lblB.textContent = `Bahaya: ${batas_bahaya}cm`;
   if (elSubTh) elSubTh.textContent = `Ambang Waspada: ${batas_waspada} cm • Bahaya: ${batas_bahaya} cm`;
 
-  if (!isOnline) {
-    // Zero-out disconnected hardware node
+  if (!hasActiveData) {
+    // Zero-out disconnected hardware node without active override
     if (elWater) elWater.textContent = "0.0";
     if (elWaterPct) elWaterPct.textContent = `0% (Node Terputus / Standby)`;
     if (elWaterBar) {
@@ -611,10 +631,15 @@ function updateKpiBar() {
     const tData = state.telemetry[pid] || {};
     const isDummy = pInfo.type === 'dummy';
     const isOverride = !!state.overrides[pid];
-    const isOnline = isDummy || isOverride || (tData.status !== 'OFFLINE' && tData.source !== 'OFFLINE' && pInfo.is_online !== false && (tData.timestamp !== null && tData.timestamp !== undefined));
+    const isHardwareOnline = !isDummy && (pInfo.is_online === true || (tData.source && ['ESP32_HTTP', 'SERIAL', 'HTTP'].includes(tData.source) && tData.status !== 'OFFLINE' && pInfo.is_online !== false));
+    const isRealOnline = isDummy || isHardwareOnline;
+    const hasActiveData = isRealOnline || isOverride;
     
-    if (isOnline) {
+    if (isRealOnline) {
       onlineCount++;
+    }
+
+    if (hasActiveData) {
       const st = tData.status || pInfo.status || 'AMAN';
       const prio = statusPriority[st] || 1;
       if (prio > highestStatusPriority) {
@@ -896,6 +921,7 @@ async function executeSimulation(deviceId, status) {
       }
       updateDashboardHero();
       updateStationStrip();
+      updateKpiBar();
       if (state.currentView === 'posts') renderPostsList();
     }
   } catch (e) {
@@ -1069,6 +1095,9 @@ function handleWebSocketMessage(msg) {
   } else if (msg.type === 'TELEMETRY_UPDATE') {
     const devId = msg.device_id;
     state.telemetry[devId] = msg.data;
+    if (msg.is_online !== undefined && state.posts[devId]) {
+      state.posts[devId].is_online = msg.is_online;
+    }
 
     updateStationStrip();
     updateKpiBar();
@@ -1081,6 +1110,16 @@ function handleWebSocketMessage(msg) {
       state.isAlarmActive = true;
       triggerEmergencyOverlay(true, devId, msg.data);
     }
+  } else if (msg.type === 'OVERRIDE_UPDATE') {
+    if (msg.status) {
+      state.overrides[msg.device_id] = msg.status;
+    } else {
+      delete state.overrides[msg.device_id];
+    }
+    updateStationStrip();
+    updateDashboardHero();
+    updateKpiBar();
+    if (state.currentView === 'posts') renderPostsList();
   } else if (msg.type === 'STATUS_TRANSITION') {
     console.log(`[Alert] ${msg.device_id} transitioned: ${msg.old_status} -> ${msg.new_status}`);
     fetchDashboardRecentAlerts();
@@ -1124,21 +1163,21 @@ async function renderPostsList() {
     let html = '';
     posts.forEach(p => {
       const badge = getStatusBadge(p.status);
-      const isLive = p.type === 'hardware';
+      const isDummy = p.type === 'dummy';
+      const isOverride = !!state.overrides[p.device_id] || !!p.override;
+      const isRealOnline = isDummy ? true : !!p.is_online;
       const t = p.telemetry || {};
 
       html += `
         <div class="glass-card p-5 rounded-2xl space-y-4">
           <div class="flex items-start justify-between">
             <div class="space-y-1">
-              <div class="flex items-center space-x-2">
+              <div class="flex flex-wrap items-center gap-2">
                 <span class="font-extrabold text-lg text-slate-100">${p.device_id}</span>
-                <span class="text-xs px-2.5 py-0.5 rounded-full ${isLive ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30' : 'bg-purple-500/20 text-purple-300 border border-purple-500/30'} font-semibold">
-                  ${isLive ? 'LIVE HARDWARE (ESP32-C3)' : 'DUMMY SIMULATION'}
-                </span>
-                <span class="text-xs px-2.5 py-0.5 rounded-full ${p.is_online ? 'bg-emerald-500/10 text-emerald-400' : 'bg-slate-700 text-slate-400'}">
-                  ${p.is_online ? '● Online' : '○ Standby'}
-                </span>
+                ${isRealOnline 
+                  ? '<span class="text-xs px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 font-bold border border-emerald-500/30 flex items-center space-x-1.5"><span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span><span>ONLINE</span></span>'
+                  : '<span class="text-xs px-2.5 py-0.5 rounded-full bg-rose-500/15 text-rose-300 font-bold border border-rose-500/30 flex items-center space-x-1.5"><span class="w-1.5 h-1.5 rounded-full bg-rose-400"></span><span>TERPUTUS</span></span>'}
+                ${isOverride ? '<span class="text-xs px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 font-bold border border-amber-500/30 flex items-center space-x-1"><i data-lucide="flask-conical" class="w-3 h-3 stroke-[2]"></i><span>UJI SIMULASI</span></span>' : ''}
               </div>
               <h3 class="font-bold text-slate-200">${p.name}</h3>
               <p class="text-xs text-slate-400">Koordinat: ${p.lat}, ${p.lon} • Batas Ketinggian Sensor (d0): ${p.d0} cm</p>
@@ -1275,8 +1314,12 @@ async function renderSettingsPostsManagement() {
               <h4 class="font-bold text-slate-200 text-xs">${p.name}</h4>
             </div>
 
-            <!-- Delete Post Action -->
+            <!-- Edit & Delete Post Actions -->
             <div class="flex items-center space-x-2">
+              <button onclick="openEditPostModal('${p.device_id}')" class="px-3 py-1.5 rounded-lg bg-cyan-950/50 hover:bg-cyan-900/70 text-cyan-300 border border-cyan-800/60 text-xs font-semibold flex items-center space-x-1.5 transition-all">
+                <i data-lucide="edit-3" class="w-3.5 h-3.5 stroke-[1.75]"></i>
+                <span>Edit Pos</span>
+              </button>
               <button onclick="deletePostPrompt('${p.device_id}', '${p.name}')" class="px-3 py-1.5 rounded-lg bg-red-950/50 hover:bg-red-900/70 text-red-300 border border-red-800/60 text-xs font-semibold flex items-center space-x-1.5 transition-all">
                 <i data-lucide="trash-2" class="w-3.5 h-3.5 stroke-[1.75]"></i>
                 <span>Hapus Pos</span>
@@ -1503,6 +1546,80 @@ async function deletePostPrompt(deviceId, name) {
     }
   } catch (e) {
     showToast('Error', 'Gagal menghapus pos: ' + e, 'danger');
+  }
+}
+
+// Edit Post Modal Handlers
+function openEditPostModal(deviceId) {
+  const p = state.posts[deviceId];
+  if (!p) return;
+
+  const elIdDisplay = document.getElementById('edit-post-id-display');
+  const elId = document.getElementById('edit-post-id');
+  const elName = document.getElementById('edit-post-name');
+  const elLat = document.getElementById('edit-post-lat');
+  const elLon = document.getElementById('edit-post-lon');
+  const elD0 = document.getElementById('edit-post-d0');
+
+  if (elIdDisplay) elIdDisplay.textContent = deviceId;
+  if (elId) elId.value = deviceId;
+  if (elName) elName.value = p.name || '';
+  if (elLat) elLat.value = p.lat !== undefined ? p.lat : -6.3442;
+  if (elLon) elLon.value = p.lon !== undefined ? p.lon : 106.7372;
+  if (elD0) elD0.value = p.d0 !== undefined ? p.d0 : 150;
+
+  const m = document.getElementById('modal-edit-post');
+  if (m) {
+    m.classList.remove('hidden');
+    m.classList.add('flex');
+    lucide.createIcons({ root: m });
+  }
+}
+
+function closeEditPostModal() {
+  const m = document.getElementById('modal-edit-post');
+  if (m) {
+    m.classList.add('hidden');
+    m.classList.remove('flex');
+  }
+}
+
+async function submitEditPost(event) {
+  event.preventDefault();
+  const deviceId = document.getElementById('edit-post-id')?.value;
+  const name = document.getElementById('edit-post-name')?.value.trim();
+  const lat = parseFloat(document.getElementById('edit-post-lat')?.value);
+  const lon = parseFloat(document.getElementById('edit-post-lon')?.value);
+  const d0 = parseFloat(document.getElementById('edit-post-d0')?.value);
+
+  if (!deviceId) return;
+
+  try {
+    const resp = await fetch(`/api/v1/posts/${deviceId}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, lat, lon, d0 })
+    });
+    const res = await resp.json();
+    if (res.ok) {
+      if (state.posts[deviceId]) {
+        state.posts[deviceId].name = name;
+        state.posts[deviceId].lat = lat;
+        state.posts[deviceId].lon = lon;
+        state.posts[deviceId].d0 = d0;
+      }
+      closeEditPostModal();
+      showToast('Pos Berhasil Diperbarui', `Informasi ${deviceId} berhasil disimpan.`, 'success');
+      updateStationStrip();
+      updateDashboardHero();
+      renderSettingsPostsManagement();
+      if (state.currentView === 'posts') renderPostsList();
+      updateSimulatorTargetDropdown();
+    } else {
+      showToast('Gagal Memperbarui', String(res.detail || 'Error'), 'danger');
+    }
+  } catch (e) {
+    showToast('Error', 'Gagal memperbarui pos: ' + e, 'danger');
   }
 }
 

@@ -692,17 +692,8 @@ function updateKpiBar() {
   if (elWeatherCond) elWeatherCond.textContent = state.weather.condition || 'Memuat...';
 
   // KPI 4: Stream Status
-  const elStreamStatus = document.getElementById('kpi-stream-status');
-  const elStreamDot = document.getElementById('kpi-stream-dot');
-  if (elStreamStatus) {
-    const isWsOpen = state.ws && state.ws.readyState === WebSocket.OPEN;
-    elStreamStatus.textContent = isWsOpen ? 'Real-Time (WS)' : 'Reconnecting...';
-    if (elStreamDot) {
-      elStreamDot.className = isWsOpen
-        ? 'w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.8)] animate-pulse'
-        : 'w-2 h-2 rounded-full bg-rose-500 animate-ping';
-    }
-  }
+  const isWsOpen = state.ws && state.ws.readyState === WebSocket.OPEN;
+  updateWebSocketStatus(isWsOpen);
 
   lucide.createIcons();
 }
@@ -1020,6 +1011,40 @@ function appendTelemetryToChart(deviceId, reading) {
   state.chart.update('none');
 }
 
+// WebSocket Status Indicator Sync
+function updateWebSocketStatus(connected) {
+  const badge = document.getElementById('ws-status-badge');
+  const text = document.getElementById('ws-status-text');
+  const pill = document.getElementById('ws-pill');
+
+  if (badge) {
+    badge.className = connected
+      ? 'w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)] animate-pulse'
+      : 'w-1.5 h-1.5 rounded-full bg-rose-400 shadow-[0_0_6px_rgba(244,63,94,0.6)]';
+    badge.title = connected ? 'WebSocket Connected (Live Stream)' : 'WebSocket Disconnected (Reconnecting)';
+  }
+  if (text) {
+    text.textContent = connected ? 'LIVE' : 'OFFLINE';
+  }
+  if (pill) {
+    pill.className = connected
+      ? 'inline-flex items-center space-x-1.5 px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-[10px] font-bold text-emerald-400 tracking-wide transition-all shadow-[inset_0_1px_0_0_rgba(255,255,255,0.08)]'
+      : 'inline-flex items-center space-x-1.5 px-2 py-0.5 rounded-full bg-rose-500/15 border border-rose-500/30 text-[10px] font-bold text-rose-400 tracking-wide transition-all shadow-[inset_0_1px_0_0_rgba(255,255,255,0.08)]';
+  }
+
+  // Sync with KPI Stream Card if present
+  const elStreamStatus = document.getElementById('kpi-stream-status');
+  const elStreamDot = document.getElementById('kpi-stream-dot');
+  if (elStreamStatus) {
+    elStreamStatus.textContent = connected ? 'Real-Time (WS)' : 'Reconnecting...';
+    if (elStreamDot) {
+      elStreamDot.className = connected
+        ? 'w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.8)] animate-pulse'
+        : 'w-2 h-2 rounded-full bg-rose-500 animate-ping';
+    }
+  }
+}
+
 // WebSocket Connection
 function connectWebSocket() {
   const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -1029,11 +1054,7 @@ function connectWebSocket() {
 
   state.ws.onopen = () => {
     console.log('[WS] Connected to FloodPing WebSocket');
-    const badge = document.getElementById('ws-status-badge');
-    if (badge) {
-      badge.className = 'w-2 h-2 rounded-full bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.8)]';
-      badge.title = 'WebSocket Connected (Zero-Lag)';
-    }
+    updateWebSocketStatus(true);
   };
 
   state.ws.onmessage = (event) => {
@@ -1047,12 +1068,13 @@ function connectWebSocket() {
 
   state.ws.onclose = () => {
     console.warn('[WS] Closed. Reconnecting in 2.5s...');
-    const badge = document.getElementById('ws-status-badge');
-    if (badge) {
-      badge.className = 'w-2 h-2 rounded-full bg-rose-500 animate-ping';
-      badge.title = 'Reconnecting...';
-    }
+    updateWebSocketStatus(false);
     setTimeout(connectWebSocket, 2500);
+  };
+
+  state.ws.onerror = (err) => {
+    console.error('[WS] Error:', err);
+    updateWebSocketStatus(false);
   };
 }
 

@@ -52,7 +52,7 @@
     /* Industrial Refined Dark Glassmorphism */
     body {
       font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      background-color: #060911;
+      background-color: #040711;
       color: #f1f5f9;
     }
 
@@ -62,40 +62,40 @@
     }
 
     .glass-card {
-      background: rgba(15, 23, 42, 0.58);
-      backdrop-filter: blur(16px) saturate(160%);
-      -webkit-backdrop-filter: blur(16px) saturate(160%);
-      border: 1px solid rgba(255, 255, 255, 0.08);
-      box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.45), inset 0 1px 0 0 rgba(255, 255, 255, 0.10);
-      transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease;
+      background: linear-gradient(135deg, rgba(15, 23, 42, 0.65) 0%, rgba(10, 15, 30, 0.55) 100%);
+      backdrop-filter: blur(22px) saturate(180%);
+      -webkit-backdrop-filter: blur(22px) saturate(180%);
+      border: 1px solid rgba(255, 255, 255, 0.09);
+      box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.55), inset 0 1px 1px 0 rgba(255, 255, 255, 0.22);
+      transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
     }
     .glass-card:hover {
-      border-color: rgba(255, 255, 255, 0.15);
-      box-shadow: 0 12px 36px 0 rgba(0, 0, 0, 0.55), inset 0 1px 0 0 rgba(255, 255, 255, 0.16);
+      border-color: rgba(56, 189, 248, 0.25);
+      box-shadow: 0 14px 40px -10px rgba(0, 0, 0, 0.65), 0 0 20px 2px rgba(56, 189, 248, 0.08), inset 0 1px 1px 0 rgba(255, 255, 255, 0.3);
     }
     .glass-nav {
-      background: rgba(6, 9, 17, 0.80);
-      backdrop-filter: blur(20px) saturate(160%);
-      -webkit-backdrop-filter: blur(20px) saturate(160%);
+      background: rgba(4, 7, 17, 0.82);
+      backdrop-filter: blur(22px) saturate(180%);
+      -webkit-backdrop-filter: blur(22px) saturate(180%);
       border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-      box-shadow: 0 4px 20px 0 rgba(0, 0, 0, 0.4), inset 0 -1px 0 0 rgba(255, 255, 255, 0.04);
+      box-shadow: 0 4px 24px 0 rgba(0, 0, 0, 0.5), inset 0 1px 1px 0 rgba(255, 255, 255, 0.15);
     }
     .glass-modal {
-      background: rgba(10, 15, 28, 0.92);
-      backdrop-filter: blur(24px) saturate(170%);
-      -webkit-backdrop-filter: blur(24px) saturate(170%);
-      border: 1px solid rgba(255, 255, 255, 0.12);
-      box-shadow: 0 25px 60px -15px rgba(0, 0, 0, 0.85), inset 0 1px 0 0 rgba(255, 255, 255, 0.14);
+      background: linear-gradient(145deg, rgba(10, 15, 28, 0.94) 0%, rgba(6, 10, 20, 0.96) 100%);
+      backdrop-filter: blur(24px) saturate(180%);
+      -webkit-backdrop-filter: blur(24px) saturate(180%);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      box-shadow: 0 25px 65px -12px rgba(0, 0, 0, 0.9), inset 0 1px 1px 0 rgba(255, 255, 255, 0.25);
     }
     .glass-input {
-      background: rgba(8, 14, 26, 0.75);
-      border: 1px solid rgba(255, 255, 255, 0.10);
-      box-shadow: inset 0 2px 4px 0 rgba(0, 0, 0, 0.35);
+      background: rgba(6, 11, 24, 0.80);
+      border: 1px solid rgba(255, 255, 255, 0.11);
+      box-shadow: inset 0 2px 4px 0 rgba(0, 0, 0, 0.45);
       transition: border-color 0.2s ease, box-shadow 0.2s ease;
     }
     .glass-input:focus {
-      border-color: rgba(56, 189, 248, 0.65);
-      box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.20), inset 0 2px 4px 0 rgba(0, 0, 0, 0.35);
+      border-color: rgba(56, 189, 248, 0.7);
+      box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.22), inset 0 2px 4px 0 rgba(0, 0, 0, 0.45);
     }
 
     /* Custom Glossy Range Sliders */
@@ -139,49 +139,44 @@
     window.VAPID_PUBLIC_KEY = "{{ vapid_public_key }}";
   </script>
 </head>
-<body class="bg-[#060911] text-slate-100 min-h-screen flex flex-col font-sans antialiased selection:bg-cyan-500 selection:text-white pb-20 md:pb-6 relative overflow-x-hidden">
+<body class="bg-[#040711] text-slate-100 min-h-screen flex flex-col font-sans antialiased selection:bg-cyan-500 selection:text-white pb-20 md:pb-6 relative overflow-x-hidden">
 
   <!-- Floating Toast Notification Stack -->
   <div id="toast-container" class="fixed top-4 right-4 z-[9999] flex flex-col space-y-2 pointer-events-none max-w-sm w-full px-3 sm:px-0"></div>
 
-  <!-- Ambient Radial Mesh Glows (Subtle Background Lighting) -->
+  <!-- Ambient Radial Mesh Glows (Subtle Deep Obsidian & Neon Lighting) -->
   <div class="fixed inset-0 overflow-hidden pointer-events-none z-0">
-    <div class="absolute -top-32 -left-32 w-96 h-96 bg-cyan-500/10 rounded-full blur-[140px]"></div>
-    <div class="absolute top-1/4 -right-32 w-[30rem] h-[30rem] bg-indigo-600/10 rounded-full blur-[160px]"></div>
-    <div class="absolute -bottom-32 left-1/3 w-[32rem] h-[32rem] bg-teal-500/8 rounded-full blur-[170px]"></div>
-    <div class="absolute top-2/3 right-1/4 w-80 h-80 bg-sky-500/8 rounded-full blur-[120px]"></div>
+    <div class="absolute -top-32 -left-32 w-[34rem] h-[34rem] bg-cyan-500/12 rounded-full blur-[150px]"></div>
+    <div class="absolute top-1/4 -right-32 w-[32rem] h-[32rem] bg-indigo-600/14 rounded-full blur-[170px]"></div>
+    <div class="absolute -bottom-32 left-1/3 w-[34rem] h-[34rem] bg-teal-500/10 rounded-full blur-[180px]"></div>
+    <div class="absolute top-2/3 right-1/4 w-80 h-80 bg-emerald-500/8 rounded-full blur-[130px]"></div>
   </div>
 
   <!-- Top Global Header -->
-  <header class="glass-nav sticky top-0 z-40 px-4 py-3">
+  <header class="glass-nav sticky top-0 z-40 px-3 sm:px-4 py-2.5 sm:py-3">
     <div class="max-w-7xl mx-auto flex items-center justify-between relative z-10">
       
-      <!-- App Brand & Hamburger Button -->
-      <div class="flex items-center space-x-3">
-        <!-- Hamburger Menu Button (Mobile & Tablet) -->
-        <button id="btn-hamburger" onclick="toggleSidebarDrawer(true)" class="md:hidden p-2 rounded-xl bg-slate-900/80 border border-white/10 text-slate-300 hover:text-white hover:bg-slate-800 transition-all focus:outline-none">
-          <i data-lucide="menu" class="w-5 h-5 stroke-[2]"></i>
-        </button>
-
-        <div class="relative w-10 h-10 rounded-2xl overflow-hidden p-0.5 shadow-lg shadow-cyan-500/20 group border border-cyan-400/30 bg-slate-900/80">
+      <!-- App Brand (Left: Logo + Title + Status Pill) -->
+      <div class="flex items-center space-x-2 sm:space-x-2.5 whitespace-nowrap">
+        <div class="relative w-9 h-9 sm:w-10 sm:h-10 rounded-2xl overflow-hidden p-0.5 shadow-lg shadow-cyan-500/20 group border border-cyan-400/30 bg-slate-900/80 shrink-0">
           <img src="/static/favicon.svg" alt="FloodPing Logo" class="w-full h-full object-contain filter drop-shadow hover:scale-105 transition-transform duration-300">
         </div>
         <div>
-          <div class="flex items-center space-x-2">
-            <h1 class="text-base font-extrabold tracking-tight text-white">FloodPing<span class="text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 to-emerald-400 font-black">-Py</span></h1>
-            <span id="ws-pill" class="inline-flex items-center space-x-1.5 px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-[10px] font-bold text-emerald-400 tracking-wide transition-all shadow-[inset_0_1px_0_0_rgba(255,255,255,0.08)]">
+          <div class="flex items-center space-x-1.5 sm:space-x-2">
+            <h1 class="text-sm sm:text-base font-extrabold tracking-tight text-white">FloodPing<span class="text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 to-emerald-400 font-black">-Py</span></h1>
+            <span id="ws-pill" class="inline-flex items-center space-x-1 sm:space-x-1.5 px-1.5 sm:px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-[10px] font-bold text-emerald-400 tracking-wide transition-all shadow-[inset_0_1px_0_0_rgba(255,255,255,0.08)]">
               <span id="ws-status-badge" class="w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)] animate-pulse"></span>
               <span id="ws-status-text">LIVE</span>
             </span>
           </div>
-          <p class="text-[11px] text-slate-400">Early-Warning Telemetry</p>
+          <p class="text-[10px] sm:text-[11px] text-slate-400">Early-Warning Telemetry</p>
         </div>
       </div>
 
-      <!-- Live Weather, Quick Actions & Navigation -->
-      <div class="flex items-center space-x-2.5 sm:space-x-3">
+      <!-- Live Weather, Quick Actions, Navigation & Right Hamburger -->
+      <div class="flex items-center space-x-1.5 sm:space-x-2.5">
         <!-- Weather Mini Pill -->
-        <div id="header-weather-pill" class="hidden sm:flex items-center space-x-2 px-3.5 py-1.5 rounded-full bg-slate-900/60 border border-white/10 text-xs shadow-[inset_0_1px_0_0_rgba(255,255,255,0.08)]">
+        <div id="header-weather-pill" class="hidden sm:flex items-center space-x-2 px-3 py-1.5 rounded-full bg-slate-900/60 border border-white/10 text-xs shadow-[inset_0_1px_0_0_rgba(255,255,255,0.08)]">
           <i data-lucide="cloud-rain" class="w-4 h-4 text-cyan-400 stroke-[1.75]"></i>
           <div>
             <span id="weather-temp" class="font-bold text-slate-200 tabular-nums">--°C</span>
@@ -195,12 +190,12 @@
           <span id="header-bell-text" class="hidden sm:inline font-semibold">Notifikasi</span>
         </button>
 
-        <!-- Operator Profile / Login Button -->
-        <button id="btn-header-auth" onclick="handleAuthButtonClick()" class="px-3 py-1.5 rounded-full bg-slate-900/80 border border-white/10 hover:border-cyan-500/30 text-xs font-semibold text-slate-200 transition-all flex items-center space-x-2 focus:outline-none shadow-[inset_0_1px_0_0_rgba(255,255,255,0.08)]">
+        <!-- Operator Profile / Login Button (Avatar only on mobile, text hidden) -->
+        <button id="btn-header-auth" onclick="handleAuthButtonClick()" class="p-1.5 sm:px-3 sm:py-1.5 rounded-full bg-slate-900/80 border border-white/10 hover:border-cyan-500/30 text-xs font-semibold text-slate-200 transition-all flex items-center space-x-1.5 focus:outline-none shadow-[inset_0_1px_0_0_rgba(255,255,255,0.08)]" title="Login Operator">
           <span id="header-auth-avatar" class="w-5 h-5 rounded-full bg-cyan-500/20 text-cyan-300 flex items-center justify-center text-[10px] font-bold">
             <i data-lucide="user" class="w-3 h-3"></i>
           </span>
-          <span id="header-auth-text" class="text-xs">Login Operator</span>
+          <span id="header-auth-text" class="hidden sm:inline text-xs">Login Operator</span>
         </button>
 
         <!-- Desktop Navigation Tabs -->
@@ -225,6 +220,11 @@
             </span>
           </button>
         </nav>
+
+        <!-- Hamburger Menu Button (Mobile & Tablet - on Far Right) -->
+        <button id="btn-hamburger" onclick="toggleSidebarDrawer(true)" class="md:hidden p-2 rounded-xl bg-slate-900/80 border border-white/10 text-slate-300 hover:text-white hover:bg-slate-800 transition-all focus:outline-none" title="Menu Navigasi">
+          <i data-lucide="menu" class="w-5 h-5 stroke-[2]"></i>
+        </button>
       </div>
     </div>
   </header>
@@ -232,8 +232,8 @@
   <!-- Mobile & Tablet Slide-Out Drawer Backdrop -->
   <div id="drawer-backdrop" onclick="toggleSidebarDrawer(false)" class="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm hidden transition-opacity duration-300"></div>
 
-  <!-- Left Slide-Out Navigation Drawer (Blynk / Thinger.io Industrial Style) -->
-  <aside id="sidebar-drawer" class="fixed top-0 bottom-0 left-0 w-80 max-w-[85vw] z-50 glass-modal transform -translate-x-full transition-transform duration-300 ease-out flex flex-col p-5 shadow-2xl border-r border-white/10 overflow-y-auto">
+  <!-- Right Slide-Out Navigation Drawer (Blynk / Thinger.io Industrial Style) -->
+  <aside id="sidebar-drawer" class="fixed top-0 bottom-0 right-0 w-80 max-w-[85vw] z-50 glass-modal transform translate-x-full transition-transform duration-300 ease-out flex flex-col p-5 shadow-2xl border-l border-white/10 overflow-y-auto">
     <!-- Drawer Header -->
     <div class="flex items-center justify-between pb-4 border-b border-white/10">
       <div class="flex items-center space-x-2.5">
@@ -348,7 +348,9 @@
       <!-- Error message box -->
       <div id="login-error-msg" class="hidden p-3 rounded-xl bg-red-950/60 border border-red-500/40 text-xs text-red-300 flex items-start space-x-2">
         <i data-lucide="alert-circle" class="w-4 h-4 text-red-400 shrink-0 mt-0.5"></i>
-        <span id="login-error-text">Autentikasi gagal.</span>
+        <div class="flex-1">
+          <span id="login-error-text">Autentikasi gagal.</span>
+        </div>
       </div>
 
       <form onsubmit="submitOperatorLogin(event)" class="space-y-3.5 text-xs">
@@ -362,17 +364,13 @@
           <input id="login-password" type="password" required placeholder="Masukkan 12 Digit NIM" class="glass-input w-full rounded-xl px-3.5 py-2.5 text-white placeholder-slate-500 focus:outline-none font-mono">
         </div>
 
-        <!-- Quick Account Picker Pills for Ease of Use -->
-        <div class="space-y-1.5 pt-1">
-          <div class="text-[10px] text-slate-400 font-bold uppercase tracking-wider">Pilih Akun Operator (Klik Cepat):</div>
-          <div class="grid grid-cols-3 gap-1.5 text-[11px]">
-            <button type="button" onclick="fillLoginForm('andra', '261010100681')" class="px-2 py-1.5 rounded-lg bg-slate-900/80 hover:bg-slate-800 border border-white/10 text-slate-300 text-center font-medium">Andra</button>
-            <button type="button" onclick="fillLoginForm('fadhel', '261010100778')" class="px-2 py-1.5 rounded-lg bg-slate-900/80 hover:bg-slate-800 border border-white/10 text-slate-300 text-center font-medium">Fadhel</button>
-            <button type="button" onclick="fillLoginForm('nurul', '261010100740')" class="px-2 py-1.5 rounded-lg bg-slate-900/80 hover:bg-slate-800 border border-white/10 text-slate-300 text-center font-medium">Nurul</button>
-            <button type="button" onclick="fillLoginForm('sidik', '261010100671')" class="px-2 py-1.5 rounded-lg bg-slate-900/80 hover:bg-slate-800 border border-white/10 text-slate-300 text-center font-medium">Sidik</button>
-            <button type="button" onclick="fillLoginForm('rizal', '261010100748')" class="px-2 py-1.5 rounded-lg bg-slate-900/80 hover:bg-slate-800 border border-white/10 text-slate-300 text-center font-medium">Rizal</button>
-            <button type="button" onclick="fillLoginForm('hamzah', '261010100599')" class="px-2 py-1.5 rounded-lg bg-slate-900/80 hover:bg-slate-800 border border-white/10 text-slate-300 text-center font-medium">Hamzah</button>
+        <!-- Security Notice -->
+        <div class="p-3 rounded-xl bg-slate-900/60 border border-white/10 text-[11px] text-slate-400 space-y-1">
+          <div class="font-semibold text-slate-300 flex items-center space-x-1.5">
+            <i data-lucide="shield" class="w-3.5 h-3.5 text-cyan-400"></i>
+            <span>Proteksi Keamanan Operator</span>
           </div>
+          <p>Kredensial diverifikasi dengan SHA-256 backend. Sistem mengaktifkan rate-limiter progresif (exponential backoff) otomatis jika terjadi 5x kegagalan login berturut-turut.</p>
         </div>
 
         <div class="pt-2 flex items-center justify-end space-x-2">
@@ -706,7 +704,7 @@
           <p class="text-xs text-slate-400">Data sensor tersimpan di SQLite (floodping.db)</p>
         </div>
 
-        <!-- Filters -->
+        <!-- Filters & Export -->
         <div class="flex flex-wrap items-center gap-2">
           <select id="log-filter-device" onchange="fetchLogs()" class="glass-input text-xs text-slate-300 rounded-xl px-3 py-1.5 focus:outline-none">
             <option value="">Semua Pos</option>
@@ -718,9 +716,13 @@
             <option value="WASPADA">WASPADA</option>
             <option value="BAHAYA">BAHAYA</option>
           </select>
-          <button onclick="fetchLogs()" class="p-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-300 border border-white/10 transition-all">
+          <button onclick="fetchLogs()" title="Segarkan Log" class="p-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-300 border border-white/10 transition-all focus:outline-none">
             <i data-lucide="refresh-cw" class="w-3.5 h-3.5 stroke-[1.75]"></i>
           </button>
+          <a href="/api/v1/logs/export" download="floodping_telemetry.csv" title="Unduh data riwayat SQLite dalam format CSV" class="px-3 py-1.5 rounded-xl bg-cyan-600/20 hover:bg-cyan-600/30 text-cyan-300 border border-cyan-500/30 text-xs font-semibold flex items-center space-x-1.5 transition-all shadow-sm focus:outline-none">
+            <i data-lucide="download" class="w-3.5 h-3.5 stroke-[2]"></i>
+            <span>Export CSV</span>
+          </a>
         </div>
       </div>
 
@@ -853,6 +855,46 @@
             </form>
           </div>
 
+        </div>
+
+        <!-- Operator Audit Trail Table Card -->
+        <div class="glass-card p-5 rounded-2xl space-y-4">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div class="flex items-center space-x-2.5">
+              <div class="p-2 rounded-xl bg-cyan-500/10 border border-cyan-500/20 text-cyan-400">
+                <i data-lucide="shield-check" class="w-5 h-5 stroke-[1.75]"></i>
+              </div>
+              <div>
+                <h3 class="font-extrabold text-white text-sm">Riwayat Aktivitas Operator (Audit Trail)</h3>
+                <p class="text-xs text-slate-400">Log keamanan otomatis: sesi login, percobaan ditolak, perubahan parameter & konfigurasi pos.</p>
+              </div>
+            </div>
+            <button type="button" onclick="fetchAuditLogs()" class="px-3 py-1.5 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-300 text-xs font-semibold border border-white/10 transition-all flex items-center space-x-1.5 self-start sm:self-auto focus:outline-none">
+              <i data-lucide="refresh-cw" class="w-3.5 h-3.5 stroke-[1.75]"></i>
+              <span>Segarkan Audit</span>
+            </button>
+          </div>
+
+          <div class="rounded-xl overflow-hidden border border-white/10 bg-slate-950/60 shadow-inner">
+            <div class="overflow-x-auto max-h-72">
+              <table class="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr class="border-b border-white/10 bg-slate-900/80 text-[10px] font-extrabold text-slate-400 uppercase tracking-wider sticky top-0 backdrop-blur-md">
+                    <th class="p-3">Waktu (WIB)</th>
+                    <th class="p-3">Operator</th>
+                    <th class="p-3">Aksi</th>
+                    <th class="p-3">Keterangan</th>
+                    <th class="p-3">IP Klien</th>
+                  </tr>
+                </thead>
+                <tbody id="audit-log-body" class="divide-y divide-white/5 font-mono text-[11px]">
+                  <tr>
+                    <td colspan="5" class="p-4 text-center text-slate-500 font-sans text-xs">Memuat riwayat audit operator...</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
         </div>
       </div>
 

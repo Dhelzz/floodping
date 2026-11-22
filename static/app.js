@@ -276,14 +276,7 @@ function closeLoginModal() {
   if (modal) modal.classList.add('hidden');
 }
 
-function fillLoginForm(username, nim) {
-  const uInput = document.getElementById('login-username');
-  const pInput = document.getElementById('login-password');
-  if (uInput) uInput.value = username;
-  if (pInput) pInput.value = nim;
-  const errorBox = document.getElementById('login-error-msg');
-  if (errorBox) errorBox.classList.add('hidden');
-}
+let loginCountdownTimer = null;
 
 async function submitOperatorLogin(e) {
   if (e) e.preventDefault();
@@ -316,6 +309,10 @@ async function submitOperatorLogin(e) {
     const data = await res.json();
 
     if (res.ok && data.ok) {
+      if (loginCountdownTimer) {
+        clearInterval(loginCountdownTimer);
+        loginCountdownTimer = null;
+      }
       state.token = data.token;
       state.operator = data.user;
       localStorage.setItem('fp_operator_token', data.token);
@@ -327,6 +324,44 @@ async function submitOperatorLogin(e) {
       if (state.currentView !== 'settings') {
         switchView('settings');
       }
+    } else if (res.status === 429 || data.retry_after) {
+      let secondsLeft = data.retry_after || 60;
+      if (errorBox) errorBox.classList.remove('hidden');
+      if (btnSubmit) btnSubmit.disabled = true;
+
+      const formatTime = (sec) => {
+        const m = Math.floor(sec / 60).toString().padStart(2, '0');
+        const s = (sec % 60).toString().padStart(2, '0');
+        return `${m}:${s}`;
+      };
+
+      if (errorText) {
+        errorText.innerHTML = `<strong>Akses Diblokir Sementara (Rate Limit):</strong> Terlalu banyak percobaan login gagal.<br>Silakan tunggu <strong>${formatTime(secondsLeft)}</strong> sebelum mencoba kembali.`;
+      }
+
+      if (loginCountdownTimer) clearInterval(loginCountdownTimer);
+      loginCountdownTimer = setInterval(() => {
+        secondsLeft--;
+        if (secondsLeft <= 0) {
+          clearInterval(loginCountdownTimer);
+          loginCountdownTimer = null;
+          if (btnSubmit) {
+            btnSubmit.disabled = false;
+            btnSubmit.innerHTML = `Masuk Sebagai Operator`;
+          }
+          if (errorText) {
+            errorText.textContent = 'Masa tunggu selesai. Silakan coba login kembali dengan teliti.';
+          }
+        } else {
+          if (errorText) {
+            errorText.innerHTML = `<strong>Akses Diblokir Sementara (Rate Limit):</strong> Terlalu banyak percobaan login gagal.<br>Silakan tunggu <strong>${formatTime(secondsLeft)}</strong> sebelum mencoba kembali.`;
+          }
+          if (btnSubmit) {
+            btnSubmit.innerHTML = `Terkunci (${formatTime(secondsLeft)})`;
+          }
+        }
+      }, 1000);
+      return;
     } else {
       if (errorBox) errorBox.classList.remove('hidden');
       if (errorText) errorText.textContent = data.detail || 'Autentikasi gagal. Periksa kembali username dan NIM.';
@@ -335,7 +370,7 @@ async function submitOperatorLogin(e) {
     if (errorBox) errorBox.classList.remove('hidden');
     if (errorText) errorText.textContent = 'Koneksi ke server gagal: ' + err;
   } finally {
-    if (btnSubmit) {
+    if (btnSubmit && !loginCountdownTimer) {
       btnSubmit.disabled = false;
       btnSubmit.innerHTML = `Masuk Sebagai Operator`;
     }
@@ -357,7 +392,7 @@ async function logoutOperator() {
 }
 
 // ==========================================
-// SIDEBAR DRAWER TOGGLE (Blynk Style)
+// SIDEBAR DRAWER TOGGLE (Right Drawer Style)
 // ==========================================
 
 function toggleSidebarDrawer(open) {
@@ -370,12 +405,12 @@ function toggleSidebarDrawer(open) {
     requestAnimationFrame(() => {
       backdrop.classList.remove('opacity-0');
       backdrop.classList.add('opacity-100');
-      drawer.classList.remove('-translate-x-full');
+      drawer.classList.remove('translate-x-full');
       drawer.classList.add('translate-x-0');
     });
   } else {
     drawer.classList.remove('translate-x-0');
-    drawer.classList.add('-translate-x-full');
+    drawer.classList.add('translate-x-full');
     backdrop.classList.remove('opacity-100');
     backdrop.classList.add('opacity-0');
     setTimeout(() => {
@@ -697,6 +732,7 @@ function switchView(viewName) {
     fetchSettings();
     renderSettingsPostsManagement();
     updateSimulatorTargetDropdown();
+    fetchAuditLogs();
   } else if (viewName === 'posts') {
     renderPostsList();
   }
@@ -722,6 +758,8 @@ function switchSettingsTab(tabName) {
     renderSettingsPostsManagement();
   } else if (tabName === 'simulator') {
     updateSimulatorTargetDropdown();
+  } else if (tabName === 'general') {
+    fetchAuditLogs();
   }
 }
 
@@ -811,10 +849,15 @@ function updateDashboardHero() {
   const status = hasActiveData ? (tData.status || pInfo.status || 'AMAN') : 'OFFLINE';
   const badge = getStatusBadge(status);
 
-  // Station titles
+  // Station titles (clean redundant Pos prefix if already in pInfo.name)
   const elTitle = document.getElementById('hero-station-title');
   const elSub = document.getElementById('hero-station-sub');
-  if (elTitle) elTitle.textContent = `${pid} — ${pInfo.name || 'Monitoring Node'}`;
+  let cleanName = pInfo.name || 'Monitoring Node';
+  const matchPrefix = cleanName.match(/^(pos\s*\d+|pos-\d+)\s*[—–-]\s*/i);
+  if (matchPrefix) {
+    cleanName = cleanName.substring(matchPrefix[0].length).trim();
+  }
+  if (elTitle) elTitle.textContent = `${pid} — ${cleanName}`;
   if (elSub) elSub.textContent = `Sensor Tinggi d0: ${pInfo.d0 || 150} cm • Koordinat: ${pInfo.lat || '-'}, ${pInfo.lon || '-'}`;
 
   // Hero Connectivity & Status Badges
@@ -1718,6 +1761,72 @@ async function fetchLogs() {
     lucide.createIcons({ root: container });
   } catch (e) {
     console.error('[Logs] Error:', e);
+  }
+}
+
+function escapeHtml(str) {
+  if (str === null || str === undefined) return '';
+  return String(str)
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#039;');
+}
+
+// Fetch and Render Operator Audit Trail
+async function fetchAuditLogs() {
+  const container = document.getElementById('audit-log-body');
+  if (!container) return;
+
+  try {
+    const res = await authFetch('/api/v1/audit-logs?limit=50');
+    if (!res.ok) {
+      if (res.status === 401) {
+        container.innerHTML = `<tr><td colspan="5" class="p-4 text-center text-amber-400 font-sans text-xs">Silakan login sebagai Operator untuk melihat riwayat audit keamanan.</td></tr>`;
+      } else {
+        container.innerHTML = `<tr><td colspan="5" class="p-4 text-center text-red-400 font-sans text-xs">Gagal memuat catatan audit: HTTP ${res.status}</td></tr>`;
+      }
+      return;
+    }
+    const logs = await res.json();
+    if (!logs || logs.length === 0) {
+      container.innerHTML = `<tr><td colspan="5" class="p-4 text-center text-slate-500 font-sans text-xs">Belum ada riwayat aktivitas operator.</td></tr>`;
+      return;
+    }
+
+    let html = '';
+    logs.forEach(l => {
+      let badgeClass = 'bg-slate-800 text-slate-300 border border-white/10';
+      const action = l.action || '';
+      if (action.includes('SUCCESS') || action.includes('CREATE') || action.includes('UPDATE')) {
+        badgeClass = 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30';
+      } else if (action.includes('FAILED') || action.includes('LOCKOUT') || action.includes('DELETE')) {
+        badgeClass = 'bg-red-500/15 text-red-400 border border-red-500/30';
+      } else if (action.includes('SIMULAT') || action.includes('CALIBRAT')) {
+        badgeClass = 'bg-purple-500/15 text-purple-400 border border-purple-500/30';
+      }
+
+      html += `
+        <tr class="border-b border-white/5 hover:bg-slate-850/40 text-xs transition-colors">
+          <td class="p-3 font-mono text-slate-400 whitespace-nowrap">${escapeHtml(l.timestamp || '')}</td>
+          <td class="p-3 font-bold text-slate-200 whitespace-nowrap">
+            ${escapeHtml(l.name || l.username || 'System')}
+            <span class="text-[10px] text-slate-500 block font-normal font-sans">@${escapeHtml(l.username || '-')}</span>
+          </td>
+          <td class="p-3 whitespace-nowrap">
+            <span class="px-2 py-0.5 rounded text-[10px] font-bold ${badgeClass}">
+              ${escapeHtml(action)}
+            </span>
+          </td>
+          <td class="p-3 text-slate-300 max-w-xs truncate" title="${escapeHtml(l.detail || '')}">${escapeHtml(l.detail || '-')}</td>
+          <td class="p-3 text-slate-400 whitespace-nowrap font-mono text-[10px]">${escapeHtml(l.ip || '-')}</td>
+        </tr>
+      `;
+    });
+    container.innerHTML = html;
+  } catch (err) {
+    container.innerHTML = `<tr><td colspan="5" class="p-4 text-center text-red-400 font-sans text-xs">Koneksi riwayat audit gagal: ${escapeHtml(String(err))}</td></tr>`;
   }
 }
 

@@ -66,6 +66,20 @@ def init_db() -> None:
             )
         """)
 
+        # Security & Operator Audit Trail
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS audit_logs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                timestamp DATETIME DEFAULT (datetime('now', 'localtime')),
+                username TEXT NOT NULL,
+                name TEXT,
+                action TEXT NOT NULL,
+                detail TEXT,
+                ip TEXT
+            )
+        """)
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_audit_time ON audit_logs(timestamp DESC)")
+
         conn.commit()
     print("[Database] Initialized SQLite tables successfully.")
 
@@ -252,3 +266,59 @@ def get_all_push_subscriptions() -> List[Dict[str, Any]]:
             }
             for row in rows
         ]
+
+
+def save_audit_log(username: str, name: str, action: str, detail: str = "", ip: str = "") -> bool:
+    """Save an operator or security audit log entry."""
+    with get_db_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute("""
+            INSERT INTO audit_logs (username, name, action, detail, ip)
+            VALUES (?, ?, ?, ?, ?)
+        """, (username, name, action, detail, ip))
+        conn.commit()
+    return True
+
+
+def get_recent_audit_logs(limit: int = 50) -> List[Dict[str, Any]]:
+    """Retrieve recent operator audit trail records."""
+    with get_db_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute("SELECT * FROM audit_logs ORDER BY id DESC LIMIT ?", (limit,))
+        return [dict(row) for row in cursor.fetchall()]
+
+
+def get_telemetry_csv(limit: int = 10000) -> str:
+    """Export stored telemetry logs in CSV format."""
+    import io
+    import csv
+
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow([
+        "id", "timestamp", "device_id", "tinggi_air",
+        "hujan_persen", "suhu", "kelembapan", "status", "d0"
+    ])
+
+    with get_db_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute("""
+            SELECT id, timestamp, device_id, tinggi_air, hujan_persen, suhu, kelembapan, status, d0
+            FROM telemetry
+            ORDER BY id DESC
+            LIMIT ?
+        """, (limit,))
+        for row in cursor.fetchall():
+            writer.writerow([
+                row["id"],
+                row["timestamp"],
+                row["device_id"],
+                f"{row['tinggi_air']:.1f}" if row["tinggi_air"] is not None else "0.0",
+                f"{row['hujan_persen']:.1f}" if row["hujan_persen"] is not None else "0.0",
+                f"{row['suhu']:.1f}" if row["suhu"] is not None else "0.0",
+                f"{row['kelembapan']:.1f}" if row["kelembapan"] is not None else "0.0",
+                row["status"],
+                f"{row['d0']:.1f}" if row["d0"] is not None else "150.0"
+            ])
+
+    return output.getvalue()

@@ -234,7 +234,7 @@ def run_tests():
     assert not any(p["device_id"] == "POS-04" for p in posts_res2.json())
     print("[PASS] GET /api/v1/posts -> Verified POS-04 was removed")
 
-    # 12. Test Logs & History
+    # 12. Test Logs & History & CSV Export
     res = client.get("/api/v1/logs?limit=5")
     assert res.status_code == 200
     logs = res.json()
@@ -247,7 +247,55 @@ def run_tests():
     assert len(history) > 0
     print(f"[PASS] GET /api/v1/telemetry/history -> Retrieved {len(history)} records")
 
-    print("\n🎉 ALL 12 INTEGRATION TESTS PASSED PERFECTLY!")
+    # 13. Test CSV Export Endpoint
+    csv_res = client.get("/api/v1/logs/export")
+    assert csv_res.status_code == 200
+    assert "text/csv" in csv_res.headers.get("content-type", "")
+    assert "floodping_telemetry.csv" in csv_res.headers.get("content-disposition", "")
+    assert "id,timestamp,device_id,tinggi_air,hujan_persen,suhu,kelembapan,status,d0" in csv_res.text
+    print(f"[PASS] GET /api/v1/logs/export -> 200 OK (CSV attachment verified)")
+
+    # 14. Test Operator Audit Logs Endpoint
+    unauth_audit = client.get("/api/v1/audit-logs")
+    assert unauth_audit.status_code == 401, f"Expected 401 for unauth audit-logs, got {unauth_audit.status_code}"
+    print("[PASS] GET /api/v1/audit-logs without token -> 401 Unauthorized (Protected)")
+
+    auth_audit = client.get("/api/v1/audit-logs", headers=auth_headers)
+    assert auth_audit.status_code == 200
+    audit_data = auth_audit.json()
+    assert isinstance(audit_data, list)
+    assert len(audit_data) > 0
+    first_audit = audit_data[0]
+    assert "action" in first_audit and "username" in first_audit and "timestamp" in first_audit
+    print(f"[PASS] GET /api/v1/audit-logs -> 200 OK ({len(audit_data)} audit records logged)")
+
+    # 15. Test Anti Brute-Force Rate Limiter & Security (SHA-256 Auth)
+    # Verify profile never leaks nim_hash
+    assert "nim_hash" not in login_data.get("user", {})
+    assert "nim_hash" not in me_res.json().get("user", {})
+    print("[PASS] Verified zero credential/hash leakage in operator API profiles")
+
+    # Test progressive brute force lockout for an attacker IP
+    attacker_headers = {"X-Forwarded-For": "198.51.100.42"}
+    for attempt in range(1, 5):
+        bf_res = client.post("/api/v1/auth/login", headers=attacker_headers, json={"username": "andra", "password": "wrong"})
+        assert bf_res.status_code == 401, f"Attempt {attempt} expected 401, got {bf_res.status_code}"
+    
+    # 5th attempt must trigger 429 Too Many Requests
+    bf_lockout = client.post("/api/v1/auth/login", headers=attacker_headers, json={"username": "andra", "password": "wrong"})
+    assert bf_lockout.status_code == 429, f"Attempt 5 expected 429 lockout, got {bf_lockout.status_code}"
+    lockout_data = bf_lockout.json()
+    assert lockout_data.get("retry_after") >= 60, f"Expected retry_after >= 60, got {lockout_data.get('retry_after')}"
+    assert "Terlalu banyak percobaan gagal" in lockout_data.get("detail", "")
+    print(f"[PASS] Anti Brute-Force Rate Limiter triggered HTTP 429 (retry_after: {lockout_data.get('retry_after')}s)")
+
+    # Test SHA-256 login with another operator from another IP
+    andra_login = client.post("/api/v1/auth/login", headers={"X-Forwarded-For": "203.0.113.10"}, json={"username": "andra", "password": "261010100681"})
+    assert andra_login.status_code == 200
+    assert andra_login.json().get("user", {}).get("username") == "andra"
+    print("[PASS] POST /api/v1/auth/login (andra / SHA-256 verified) -> 200 OK")
+
+    print("\n🎉 ALL 15 INTEGRATION TESTS PASSED PERFECTLY!")
 
 if __name__ == "__main__":
     run_tests()

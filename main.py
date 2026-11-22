@@ -4,8 +4,11 @@ FastAPI + Uvicorn + SQLite + WebSockets + Web Push + Open-Meteo Weather + Serial
 """
 
 import asyncio
+import hashlib
+import hmac
 import json
 import logging
+import math
 import os
 import secrets
 import time
@@ -13,7 +16,7 @@ from contextlib import asynccontextmanager
 from typing import Dict, Any, List, Optional
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Header, HTTPException, Query, Request, BackgroundTasks, Depends
-from fastapi.responses import HTMLResponse, JSONResponse, FileResponse
+from fastapi.responses import HTMLResponse, JSONResponse, FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
@@ -72,55 +75,71 @@ device_last_status: Dict[str, str] = {
 # Serial worker instance
 serial_worker: Optional[SerialWorker] = None
 
-# Operator Directory (Auth for sensitive actions)
+# Operator Directory (Hashed Credentials for Security)
 OPERATORS: Dict[str, Dict[str, str]] = {
     "andra": {
         "username": "andra",
         "name": "Andra Hafidz Setiawan",
-        "nim": "261010100681",
+        "nim_hash": "cf389d5230d3ad5f3d7c1259b6435953e260489cea136697eae30d932446f693",
         "role": "Lead Operator",
         "avatar_initials": "AH"
     },
     "fadhel": {
         "username": "fadhel",
         "name": "Fadhel Muhammad Dzikri",
-        "nim": "261010100778",
+        "nim_hash": "b5028492ef92b16707b48e4200858692a779c9f46d48ca499b29b269b1d19d69",
         "role": "System Architect",
         "avatar_initials": "FM"
     },
     "nurul": {
         "username": "nurul",
         "name": "Nurul Hidayatunnisa Al Fath",
-        "nim": "261010100740",
+        "nim_hash": "1f95c53f5deb7f25348d22b3687ee11d87c11141d95048c1beb55c2dde3f35d2",
         "role": "Telemetry Analyst",
         "avatar_initials": "NH"
     },
     "sidik": {
         "username": "sidik",
         "name": "Sidik Sopikurohman",
-        "nim": "261010100671",
+        "nim_hash": "89203cc525eaaac17b13cc0bd715eaff7a2bc3c1a88751919356642921ddd19f",
         "role": "Field Engineer",
         "avatar_initials": "SS"
     },
     "rizal": {
         "username": "rizal",
         "name": "Muhammad Rizal Daffa Dhiyaulhak",
-        "nim": "261010100748",
+        "nim_hash": "89b980a98e4e8d2ed4d56b32d6b7a2303a2e75c60ecc2ad8e267aa0f0e3b2bfb",
         "role": "Network Specialist",
         "avatar_initials": "MR"
     },
     "hamzah": {
         "username": "hamzah",
         "name": "Muhammad Hamzah Muth'i",
-        "nim": "261010100599",
+        "nim_hash": "b8c2bb113f28c2a7563c622604deafd2a6deb27b44a9dec9a5425661c4a105d1",
         "role": "Hardware Engineer",
         "avatar_initials": "MH"
     }
 }
 
-# In-memory operator sessions & calibration flags
+# In-memory operator sessions, calibration flags, and rate limiter
 active_sessions: Dict[str, Dict[str, Any]] = {}
 pending_calibrations: Dict[str, bool] = {}
+login_rate_limits: Dict[str, Dict[str, Any]] = {}
+
+
+def get_client_ip(request: Request) -> str:
+    """Extract real client IP from X-Forwarded-For or socket."""
+    if not request:
+        return "127.0.0.1"
+    xff = request.headers.get("x-forwarded-for")
+    if xff:
+        return xff.split(",")[0].strip()
+    return request.client.host if request.client else "127.0.0.1"
+
+
+def sanitize_operator_profile(op: Dict[str, Any]) -> Dict[str, Any]:
+    """Return public operator info without hash credentials."""
+    return {k: v for k, v in op.items() if k != "nim_hash"}
 
 
 async def get_current_operator(authorization: Optional[str] = Header(None)) -> Dict[str, Any]:
@@ -141,7 +160,7 @@ async def get_current_operator(authorization: Optional[str] = Header(None)) -> D
     op = OPERATORS.get(session["username"])
     if not op:
         raise HTTPException(status_code=401, detail="Akun operator tidak ditemukan.")
-    return op
+    return sanitize_operator_profile(op)
 
 
 async def process_telemetry_payload(data: Dict[str, Any], source: str = "HTTP") -> Dict[str, Any]:
@@ -427,39 +446,126 @@ async def index_page(request: Request):
 
 # --- Authentication Endpoints (Operator Login) ---
 @app.post("/api/v1/auth/login")
-async def operator_login(payload: LoginInput):
-    """Authenticate operator by username & password (NIM)."""
+async def operator_login(payload: LoginInput, request: Request):
+    """
+    Authenticate operator with SHA-256 hashed password & constant-time compare.
+    Includes progressive anti brute-force protection (exponential backoff).
+    """
     clean_user = payload.username.strip().lower()
     clean_pass = payload.password.strip()
+    client_ip = get_client_ip(request)
+    now = time.time()
+
+    rate_key = f"{client_ip}:{clean_user}"
+    attempt = login_rate_limits.setdefault(rate_key, {"failed_count": 0, "locked_until": 0.0})
+
+    # Check active lockout
+    if now < attempt.get("locked_until", 0.0):
+        retry_after = max(1, int(math.ceil(attempt["locked_until"] - now)))
+        return JSONResponse(
+            status_code=429,
+            content={
+                "ok": False,
+                "detail": f"Terlalu banyak percobaan gagal. Akun/IP terkunci sementara. Coba lagi dalam {retry_after} detik.",
+                "retry_after": retry_after
+            },
+            headers={"Retry-After": str(retry_after)}
+        )
 
     op = OPERATORS.get(clean_user)
-    if not op or op["nim"] != clean_pass:
-        raise HTTPException(
-            status_code=401,
-            detail="Autentikasi gagal: Username atau NIM tidak cocok."
-        )
+    cand_hash = hashlib.sha256(clean_pass.encode("utf-8")).hexdigest()
+    is_valid = bool(op and hmac.compare_digest(cand_hash, op.get("nim_hash", "")))
+
+    if not is_valid:
+        attempt["failed_count"] += 1
+        failed_count = attempt["failed_count"]
+
+        if failed_count >= 5:
+            # Progressive backoff schedule: 60s -> 300s -> 900s -> 3600s
+            if failed_count == 5:
+                lockout = 60
+            elif failed_count == 6:
+                lockout = 300
+            elif failed_count == 7:
+                lockout = 900
+            else:
+                lockout = 3600
+
+            attempt["locked_until"] = now + lockout
+            op_name = op.get("name", "Unknown") if op else "Unknown"
+            database.save_audit_log(
+                username=clean_user,
+                name=op_name,
+                action="LOGIN_LOCKOUT_429",
+                detail=f"Terkunci {lockout} detik setelah {failed_count} kali salah.",
+                ip=client_ip
+            )
+            logger.warning(f"[Security] Rate limit triggered for {rate_key}. Locked for {lockout}s.")
+            return JSONResponse(
+                status_code=429,
+                content={
+                    "ok": False,
+                    "detail": f"Terlalu banyak percobaan gagal ({failed_count}x). Akun/IP terkunci sementara.",
+                    "retry_after": lockout
+                },
+                headers={"Retry-After": str(lockout)}
+            )
+        else:
+            sisa = 5 - failed_count
+            op_name = op.get("name", "Unknown") if op else "Unknown"
+            database.save_audit_log(
+                username=clean_user,
+                name=op_name,
+                action="LOGIN_FAILED",
+                detail=f"Percobaan gagal ke-{failed_count}. Sisa kesempatan: {sisa}",
+                ip=client_ip
+            )
+            raise HTTPException(
+                status_code=401,
+                detail=f"Autentikasi gagal: Username atau NIM tidak cocok. Sisa kesempatan: {sisa}."
+            )
+
+    # Success: reset failed attempts
+    login_rate_limits.pop(rate_key, None)
 
     token = f"fp_token_{secrets.token_hex(20)}"
     active_sessions[token] = {
         "username": clean_user,
-        "logged_in_at": time.time(),
-        "expires_at": time.time() + (7 * 86400)  # 7 days
+        "logged_in_at": now,
+        "expires_at": now + (7 * 86400)
     }
-    logger.info(f"[Auth] Operator {op['name']} ({clean_user}) successfully logged in.")
+    database.save_audit_log(
+        username=clean_user,
+        name=op["name"],
+        action="LOGIN_SUCCESS",
+        detail="Login operator berhasil.",
+        ip=client_ip
+    )
+    logger.info(f"[Auth] Operator {op['name']} ({clean_user}) successfully logged in from {client_ip}.")
     return {
         "ok": True,
         "message": f"Selamat datang, {op['name']}!",
         "token": token,
-        "user": op
+        "user": sanitize_operator_profile(op)
     }
 
 
 @app.post("/api/v1/auth/logout")
-async def operator_logout(authorization: Optional[str] = Header(None)):
+async def operator_logout(authorization: Optional[str] = Header(None), request: Request = None):
     """Log out current operator and invalidate session."""
     if authorization and authorization.startswith("Bearer "):
         token = authorization.split("Bearer ", 1)[1].strip()
-        active_sessions.pop(token, None)
+        sess = active_sessions.pop(token, None)
+        if sess:
+            op = OPERATORS.get(sess.get("username", ""))
+            if op:
+                database.save_audit_log(
+                    username=op["username"],
+                    name=op["name"],
+                    action="LOGOUT",
+                    detail="Operator logout dari sesi.",
+                    ip=get_client_ip(request) if request else ""
+                )
     return {"ok": True, "message": "Berhasil logout."}
 
 
@@ -474,10 +580,12 @@ async def operator_me(authorization: Optional[str] = Header(None)):
         active_sessions.pop(token, None)
         return {"ok": False, "authenticated": False, "user": None}
     op = OPERATORS.get(session["username"])
+    if not op:
+        return {"ok": False, "authenticated": False, "user": None}
     return {
         "ok": True,
         "authenticated": True,
-        "user": op
+        "user": sanitize_operator_profile(op)
     }
 
 
@@ -540,6 +648,13 @@ async def simulate_status(payload: SimulateInput, operator: Dict = Depends(get_c
     try:
         res = simulator.set_manual_override(payload.device_id, payload.status)
         logger.info(f"[Simulator] Override applied: {res}")
+
+        database.save_audit_log(
+            username=operator["username"],
+            name=operator["name"],
+            action="SIMULASI",
+            detail=f"Pos {payload.device_id} diatur ke kondisi {payload.status or 'AUTO'}"
+        )
 
         # Immediately generate and broadcast a reading with the new state
         thresholds = app_config.get("thresholds", {})
@@ -624,6 +739,12 @@ async def test_push(operator: Dict = Depends(get_current_operator)):
         }
     }
     sent_count = await notifier.broadcast_push_notification(payload, vapid_cfg)
+    database.save_audit_log(
+        username=operator["username"],
+        name=operator["name"],
+        action="TEST_PUSH",
+        detail=f"Uji push dikirim ke {sent_count} perangkat"
+    )
     return {
         "ok": True,
         "message": f"Test push dikirim ke {sent_count} perangkat terdaftar oleh {operator['name']}."
@@ -734,6 +855,13 @@ async def create_post(payload: PostCreateInput, operator: Dict = Depends(get_cur
     if post_type == "dummy":
         simulator.reset_post_state(clean_id, dummy_cfg)
 
+    database.save_audit_log(
+        username=operator["username"],
+        name=operator["name"],
+        action="TAMBAH_POS",
+        detail=f"Pos {clean_id} ({payload.name}) mode {post_type}"
+    )
+
     # Broadcast updated posts to all connected WebSockets
     await ws_manager.broadcast({
         "type": "POSTS_UPDATED",
@@ -785,6 +913,13 @@ async def update_post(device_id: str, payload: PostUpdateInput, operator: Dict =
 
     config_manager.save_config(app_config)
 
+    database.save_audit_log(
+        username=operator["username"],
+        name=operator["name"],
+        action="UPDATE_POS",
+        detail=f"Pos {clean_id} diperbarui"
+    )
+
     # Broadcast updated posts
     await ws_manager.broadcast({
         "type": "POSTS_UPDATED",
@@ -817,6 +952,13 @@ async def delete_post(device_id: str, operator: Dict = Depends(get_current_opera
     device_last_status.pop(clean_id, None)
     notifier.stop_alarm_for_device(clean_id)
 
+    database.save_audit_log(
+        username=operator["username"],
+        name=operator["name"],
+        action="HAPUS_POS",
+        detail=f"Pos {clean_id} dihapus"
+    )
+
     # Broadcast updated posts
     await ws_manager.broadcast({
         "type": "POSTS_UPDATED",
@@ -839,6 +981,12 @@ async def trigger_post_calibration(device_id: str, operator: Dict = Depends(get_
 
     pending_calibrations[clean_id] = True
     logger.info(f"[Calibration] Operator {operator['name']} scheduled D0 calibration for {clean_id}")
+    database.save_audit_log(
+        username=operator["username"],
+        name=operator["name"],
+        action="KALIBRASI_D0",
+        detail=f"Jadwal kalibrasi D0 pos {clean_id}"
+    )
     return {
         "ok": True,
         "device_id": clean_id,
@@ -856,6 +1004,26 @@ async def get_history(device_id: str = "POS-01", limit: int = 50):
 async def get_logs(limit: int = 100, device_id: Optional[str] = None, status: Optional[str] = None):
     """Retrieve telemetry log entries with optional filters."""
     return database.get_recent_logs(limit=limit, device_id=device_id, status=status)
+
+
+@app.get("/api/v1/logs/export")
+async def export_logs_csv():
+    """Download telemetry history as a standard CSV file."""
+    csv_content = database.get_telemetry_csv()
+    return Response(
+        content=csv_content,
+        media_type="text/csv",
+        headers={
+            "Content-Disposition": 'attachment; filename="floodping_telemetry.csv"',
+            "Cache-Control": "no-cache"
+        }
+    )
+
+
+@app.get("/api/v1/audit-logs")
+async def get_audit_logs(limit: int = 50, operator: Dict = Depends(get_current_operator)):
+    """Retrieve operator audit trail records. Protected."""
+    return database.get_recent_audit_logs(limit=limit)
 
 
 @app.get("/api/v1/alerts")
@@ -897,6 +1065,13 @@ async def update_thresholds(th: ThresholdsInput, operator: Dict = Depends(get_cu
     app_config["thresholds"] = current
     config_manager.save_config(app_config)
 
+    database.save_audit_log(
+        username=operator["username"],
+        name=operator["name"],
+        action="UBAH_AMBANG_BATAS",
+        detail=f"Waspada: {current.get('batas_waspada')}cm, Bahaya: {current.get('batas_bahaya')}cm, D0: {current.get('sensor_height_d0')}cm"
+    )
+
     # Broadcast updated thresholds to UI
     await ws_manager.broadcast({
         "type": "CONFIG_UPDATE",
@@ -913,6 +1088,12 @@ async def regenerate_api_key(operator: Dict = Depends(get_current_operator)):
     app_config["api_key"] = new_key
     config_manager.save_config(app_config)
     logger.info(f"[Config] Operator {operator['name']} regenerated API Key: {new_key}")
+    database.save_audit_log(
+        username=operator["username"],
+        name=operator["name"],
+        action="REGENERATE_API_KEY",
+        detail="Secret API Key diperbarui"
+    )
     return {"ok": True, "api_key": new_key}
 
 
@@ -943,6 +1124,12 @@ async def connect_serial(port: str = Query(...), baudrate: int = 115200, operato
     }
     config_manager.save_config(app_config)
     logger.info(f"[Serial] Operator {operator['name']} connected serial port {port}")
+    database.save_audit_log(
+        username=operator["username"],
+        name=operator["name"],
+        action="KONEKSI_SERIAL",
+        detail=f"Port: {port}, Baud: {baudrate}"
+    )
     return {"ok": True, "port": port, "baudrate": baudrate, "connected": True}
 
 

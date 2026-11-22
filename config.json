@@ -16,7 +16,7 @@
     },
     "posts": {
         "POS-01": {
-            "name": "Pos 1 \u2014 Jembatan Utama (LIVE ESP32-C3)",
+            "name": "Pos 1 \u2014 Jembatan Utama",
             "type": "hardware",
             "lat": -6.418,
             "lon": 106.732,
@@ -24,7 +24,7 @@
             "status": "AMAN"
         },
         "POS-02": {
-            "name": "Pos 2 \u2014 Hulu Sungai / Pamulang (DUMMY)",
+            "name": "Pos 2 \u2014 Hulu Sungai / Pamulang",
             "type": "dummy",
             "lat": -6.345,
             "lon": 106.741,
@@ -39,7 +39,7 @@
             }
         },
         "POS-03": {
-            "name": "Pos 3 \u2014 Hilir Drainase / Parung (DUMMY)",
+            "name": "Pos 3 \u2014 Hilir Drainase / Parung",
             "type": "dummy",
             "lat": -6.442,
             "lon": 106.718,

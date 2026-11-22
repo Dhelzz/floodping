@@ -1111,11 +1111,6 @@ function handleWebSocketMessage(msg) {
     updateDashboardHero();
   }
 }
-      state.chart.options.scales.y.max = state.thresholds.sensor_height_d0 || 150;
-      state.chart.update();
-    }
-  }
-}
 
 // Render "Daftar Pos" (Stations List View)
 async function renderPostsList() {

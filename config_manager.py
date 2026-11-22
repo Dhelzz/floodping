@@ -30,7 +30,7 @@ DEFAULT_CONFIG = {
     },
     "posts": {
         "POS-01": {
-            "name": "Pos 1 — Jembatan Utama (LIVE ESP32-C3)",
+            "name": "Pos 1 — Jembatan Utama",
             "type": "hardware",
             "lat": -6.418,
             "lon": 106.732,
@@ -38,7 +38,7 @@ DEFAULT_CONFIG = {
             "status": "AMAN"
         },
         "POS-02": {
-            "name": "Pos 2 — Hulu Sungai / Pamulang (DUMMY)",
+            "name": "Pos 2 — Hulu Sungai / Pamulang",
             "type": "dummy",
             "lat": -6.345,
             "lon": 106.741,
@@ -53,7 +53,7 @@ DEFAULT_CONFIG = {
             }
         },
         "POS-03": {
-            "name": "Pos 3 — Hilir Drainase / Parung (DUMMY)",
+            "name": "Pos 3 — Hilir Drainase / Parung",
             "type": "dummy",
             "lat": -6.442,
             "lon": 106.718,

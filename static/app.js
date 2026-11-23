@@ -688,7 +688,7 @@ function getStatusBadge(status) {
   }
 }
 
-// Smooth Number Rolling / Count-Up Animation
+// Smooth Number Rolling / Count-Up Animation with Metric Highlight Pulse
 function animateNumber(element, start, end, duration = 400, decimals = 1) {
   if (!element) return;
   const startVal = Number(start) || 0;
@@ -698,6 +698,15 @@ function animateNumber(element, start, end, duration = 400, decimals = 1) {
     element.dataset.val = endVal;
     return;
   }
+
+  // Subtle highlight pulse when metric value updates live
+  if (Math.abs(endVal - startVal) > 0.001) {
+    element.classList.remove('metric-pulse');
+    void element.offsetWidth;
+    element.classList.add('metric-pulse');
+    setTimeout(() => element.classList.remove('metric-pulse'), 650);
+  }
+
   const startTime = performance.now();
   function step(currentTime) {
     const elapsed = currentTime - startTime;
@@ -719,6 +728,12 @@ function animateNumber(element, start, end, duration = 400, decimals = 1) {
 function updateNavSlidingPill(activeBtn) {
   const pill = document.getElementById('nav-sliding-pill');
   if (!pill || !activeBtn) return;
+  if (activeBtn.offsetWidth === 0) {
+    setTimeout(() => {
+      if (activeBtn.offsetWidth > 0) updateNavSlidingPill(activeBtn);
+    }, 50);
+    return;
+  }
   pill.style.left = `${activeBtn.offsetLeft}px`;
   pill.style.top = `${activeBtn.offsetTop}px`;
   pill.style.width = `${activeBtn.offsetWidth}px`;
@@ -726,9 +741,78 @@ function updateNavSlidingPill(activeBtn) {
   pill.style.opacity = '1';
 }
 
+// Sliding Morph Pill on Settings Sub-Tabs
+function updateSettingsSlidingPill(activeBtn) {
+  const pill = document.getElementById('settings-sliding-pill');
+  if (!pill || !activeBtn) return;
+  if (activeBtn.offsetWidth === 0) {
+    setTimeout(() => {
+      if (activeBtn.offsetWidth > 0) updateSettingsSlidingPill(activeBtn);
+    }, 50);
+    return;
+  }
+  pill.style.left = `${activeBtn.offsetLeft}px`;
+  pill.style.top = `${activeBtn.offsetTop}px`;
+  pill.style.width = `${activeBtn.offsetWidth}px`;
+  pill.style.height = `${activeBtn.offsetHeight}px`;
+  pill.style.opacity = '1';
+}
+
+// Global Sync for all sliding pills (called on resize, font ready, view switch)
+function syncAllSlidingPills() {
+  const activeDesktopBtn = document.querySelector('#desktop-navbar [data-nav-target].text-white') ||
+                           document.querySelector(`#desktop-navbar [data-nav-target="${state.currentView}"]`);
+  if (activeDesktopBtn) {
+    updateNavSlidingPill(activeDesktopBtn);
+  }
+  const activeSettingsBtn = document.querySelector('[data-settings-tab].text-cyan-400') ||
+                            document.querySelector(`[data-settings-tab="${state.currentSettingsTab || 'general'}"]`);
+  if (activeSettingsBtn) {
+    updateSettingsSlidingPill(activeSettingsBtn);
+  }
+}
+
+// Clean 60fps Staggered Card Assembly Helper (Pure GPU CSS Keyframe - Auto Cleaned on animationend)
+function triggerCardAssembly(target) {
+  if (!target) return;
+  let cards = [];
+  if (Array.isArray(target) || target instanceof NodeList) {
+    cards = Array.from(target).filter(el => el && el.nodeType === 1);
+  } else if (target instanceof HTMLElement) {
+    const innerCards = Array.from(target.querySelectorAll('.glass-card, .pos-card-clickable, .telemetry-card'));
+    if (innerCards.length > 0) {
+      cards = innerCards;
+    } else if (target.classList.contains('glass-card') || target.classList.contains('pos-card-clickable')) {
+      cards = [target];
+    }
+  }
+  if (!cards || cards.length === 0) return;
+
+  const maxCards = Math.min(cards.length, 10);
+  for (let i = 0; i < maxCards; i++) {
+    const card = cards[i];
+    // Strip any lingering inline styles that could lock :hover or scroll reveal
+    card.style.removeProperty('opacity');
+    card.style.removeProperty('transform');
+    card.style.removeProperty('transition');
+
+    card.style.setProperty('--assemble-idx', i);
+    card.classList.remove('card-assemble');
+    void card.offsetWidth; // synchronous reflow
+    card.classList.add('card-assemble');
+
+    const cleanUp = () => {
+      card.classList.remove('card-assemble');
+      card.style.removeProperty('--assemble-idx');
+    };
+    card.addEventListener('animationend', cleanUp, { once: true });
+    setTimeout(cleanUp, (i * 65) + 600); // safety fallback
+  }
+}
+
 const VIEW_ORDER = { 'dashboard': 0, 'posts': 1, 'log': 2, 'settings': 3 };
 
-// Navigation View Switcher (Directional Slide-Blur Morph & Smooth Active Pill Indicator)
+// Navigation View Switcher (Directional Slide & Smooth Active Pill Indicator)
 function switchView(viewName) {
   if (viewName === 'settings' && !state.operator) {
     showToast('Akses Terbatas', 'Menu Pengaturan dikunci dan hanya dapat diakses oleh Akun Operator.', 'warning');
@@ -749,6 +833,11 @@ function switchView(viewName) {
     const animClass = newIndex >= oldIndex ? 'view-slide-right' : 'view-slide-left';
     activeView.classList.add(animClass);
     setTimeout(() => activeView.classList.remove(animClass), 400);
+
+    // Clean synchronous staggered card assembly (zero setTimeout flash, zero inline styles)
+    triggerCardAssembly(activeView);
+    // Initialize/refresh scroll reveal for newly visible view
+    initScrollReveal();
   }
 
   // Desktop active pill classes: rely entirely on sliding pill for glow & backdrop, text becomes crisp white
@@ -785,30 +874,6 @@ function switchView(viewName) {
     updateNavSlidingPill(activeDesktopBtn);
   }
 
-  // 60fps Staggered Card Assembly on Tab Switch (Pure GPU translate3d & opacity)
-  setTimeout(() => {
-    const viewEl = document.getElementById(`view-${viewName}`);
-    if (viewEl) {
-      const cards = viewEl.querySelectorAll('.glass-card');
-      cards.forEach((card, idx) => {
-        if (idx < 8) {
-          card.style.opacity = '0';
-          card.style.transform = 'translate3d(0, 22px, 0) scale(0.97)';
-          card.style.transition = 'none';
-          void card.offsetWidth;
-          card.style.transition = `opacity 0.45s cubic-bezier(0.22, 1, 0.36, 1) ${idx * 55}ms, transform 0.45s cubic-bezier(0.22, 1, 0.36, 1) ${idx * 55}ms`;
-          card.style.opacity = '1';
-          card.style.transform = 'translate3d(0, 0, 0) scale(1)';
-        } else {
-          card.style.opacity = '1';
-          card.style.transform = 'translate3d(0, 0, 0) scale(1)';
-        }
-      });
-      const revealItems = viewEl.querySelectorAll('.reveal-on-scroll');
-      revealItems.forEach(el => el.classList.add('is-revealed'));
-    }
-  }, 40);
-
   if (viewName === 'dashboard') {
     updateKpiBar();
     fetchDashboardRecentAlerts();
@@ -830,7 +895,7 @@ function switchView(viewName) {
   }
 }
 
-// Settings Sub-Tab Switcher
+// Settings Sub-Tab Switcher with Sliding Pill & Card Assembly
 function switchSettingsTab(tabName) {
   state.currentSettingsTab = tabName;
   document.querySelectorAll('.settings-subtab-panel').forEach(el => el.classList.add('hidden'));
@@ -839,16 +904,23 @@ function switchSettingsTab(tabName) {
     targetPanel.classList.remove('hidden');
     targetPanel.classList.add('fade-morph');
     setTimeout(() => targetPanel.classList.remove('fade-morph'), 300);
+    triggerCardAssembly(targetPanel);
   }
 
+  let activeBtn = null;
   document.querySelectorAll('[data-settings-tab]').forEach(btn => {
     const t = btn.getAttribute('data-settings-tab');
     if (t === tabName) {
-      btn.className = 'settings-tab-btn flex items-center space-x-2 px-4 py-2 rounded-xl bg-cyan-500/15 text-cyan-400 border border-cyan-500/30 shadow-sm transition-all focus:outline-none whitespace-nowrap';
+      btn.className = 'settings-tab-btn relative z-10 flex items-center justify-center space-x-2 px-3 py-2.5 rounded-xl transition-all focus:outline-none whitespace-nowrap text-cyan-400 font-bold';
+      activeBtn = btn;
     } else {
-      btn.className = 'settings-tab-btn flex items-center space-x-2 px-4 py-2 rounded-xl text-slate-400 hover:text-slate-200 border border-transparent transition-all focus:outline-none whitespace-nowrap';
+      btn.className = 'settings-tab-btn relative z-10 flex items-center justify-center space-x-2 px-3 py-2.5 rounded-xl transition-all focus:outline-none whitespace-nowrap text-slate-400 hover:text-slate-200';
     }
   });
+
+  if (activeBtn) {
+    updateSettingsSlidingPill(activeBtn);
+  }
 
   if (tabName === 'posts') {
     renderSettingsPostsManagement();
@@ -862,7 +934,7 @@ function switchSettingsTab(tabName) {
   }
 }
 
-// Select Monitoring Station (with 60fps Staggered Assembly)
+// Select Monitoring Station (with Clean 60fps CSS Keyframe Assembly)
 function selectPost(deviceId) {
   state.selectedPost = deviceId;
 
@@ -871,19 +943,9 @@ function selectPost(deviceId) {
     document.getElementById('bento-water-card'),
     document.getElementById('bento-rain-card'),
     document.getElementById('bento-climate-card')
-  ];
+  ].filter(Boolean);
 
-  assemblyTargets.forEach((el, idx) => {
-    if (el) {
-      el.style.opacity = '0.65';
-      el.style.transform = 'translate3d(0, 14px, 0) scale(0.985)';
-      el.style.transition = 'none';
-      void el.offsetWidth;
-      el.style.transition = `opacity 0.34s cubic-bezier(0.22, 1, 0.36, 1) ${idx * 45}ms, transform 0.34s cubic-bezier(0.22, 1, 0.36, 1) ${idx * 45}ms`;
-      el.style.opacity = '1';
-      el.style.transform = 'translate3d(0, 0, 0) scale(1)';
-    }
-  });
+  triggerCardAssembly(assemblyTargets);
 
   updateDashboardHero();
   updateStationStrip();
@@ -1676,6 +1738,7 @@ async function fetchDashboardRecentAlerts() {
 
     container.innerHTML = html;
     lucide.createIcons({ root: container });
+    triggerCardAssembly(container);
   } catch (e) {
     console.error('[Dashboard Alerts] Error:', e);
   }
@@ -1746,15 +1809,17 @@ function updateWeatherWidget(wData) {
   if (!wData) return;
   state.weather = wData;
 
-  const elCond = document.getElementById('weather-condition');
-  const elTemp = document.getElementById('weather-temp');
   const elTime = document.getElementById('weather-time');
   const elPrecip = document.getElementById('weather-precip');
 
-  if (elCond) elCond.textContent = wData.condition || 'Cerah Berawan';
-  if (elTemp) elTemp.textContent = `${wData.temperature !== undefined ? wData.temperature : 28}°C`;
   if (elTime) elTime.textContent = `${wData.location} • ${wData.source || 'Open-Meteo'}`;
   if (elPrecip) elPrecip.textContent = `Hujan: ${wData.precipitation_mm || 0} mm • Angin: ${wData.wind_speed_kmh || 5} km/j`;
+
+  // Update KPI Weather Readouts
+  const elWeatherTemp = document.getElementById('kpi-weather-temp');
+  const elWeatherCond = document.getElementById('kpi-weather-cond');
+  if (elWeatherTemp) elWeatherTemp.textContent = `${wData.temperature !== undefined ? wData.temperature : 28}°C`;
+  if (elWeatherCond) elWeatherCond.textContent = wData.condition || 'Cerah Berawan';
 
   // Render 24-Hour Forecast Horizontal Strip (3-hour intervals)
   const elHourlyStrip = document.getElementById('weather-hourly-strip');
@@ -2419,6 +2484,7 @@ async function renderPostsList() {
 
     container.innerHTML = html;
     lucide.createIcons({ root: container });
+    triggerCardAssembly(container);
   } catch (e) {
     console.error('[Posts] Error:', e);
   }
@@ -2519,6 +2585,7 @@ async function fetchLogs() {
     if (mobileContainer) {
       mobileContainer.innerHTML = mobileHtml;
       lucide.createIcons({ root: mobileContainer });
+      triggerCardAssembly(mobileContainer);
     }
   } catch (e) {
     console.error('[Logs] Error:', e);
@@ -2756,6 +2823,7 @@ async function renderSettingsPostsManagement() {
 
     container.innerHTML = html;
     lucide.createIcons({ root: container });
+    triggerCardAssembly(container);
   } catch (e) {
     console.error('[Settings Posts] Error:', e);
   }
@@ -3696,8 +3764,8 @@ function updatePushSubscriptionUI(isSubscribed, label) {
 
   // Header Bell Icon & Dot sync (SAFE FOR SVG: uses setAttribute instead of .className)
   const headerBell = document.getElementById('header-bell-icon');
-  const headerBellText = document.getElementById('header-bell-text');
   const headerBellDot = document.getElementById('header-bell-dot');
+  const btnHeaderNotif = document.getElementById('btn-header-notif');
   if (headerBell) {
     headerBell.setAttribute('class', isSubscribed ? 'w-4 h-4 text-emerald-400 stroke-[1.75]' : 'w-4 h-4 text-slate-400 stroke-[1.75]');
   }
@@ -3706,8 +3774,8 @@ function updatePushSubscriptionUI(isSubscribed, label) {
       ? 'absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.9)]'
       : 'absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-slate-500';
   }
-  if (headerBellText) {
-    headerBellText.textContent = isSubscribed ? 'Notif Aktif' : 'Notifikasi';
+  if (btnHeaderNotif) {
+    btnHeaderNotif.setAttribute('title', isSubscribed ? 'Notifikasi Web Push: Aktif' : 'Klik untuk Aktifkan Notifikasi Web Push');
   }
 }
 
@@ -3826,7 +3894,7 @@ const COMMAND_REGISTRY = [
     category: 'Hardware',
     action: () => {
       switchView('settings');
-      switchSettingsTab('serial');
+      switchSettingsTab('hardware');
     }
   }
 ];
@@ -4324,15 +4392,25 @@ function initWaterRippleEffect() {
     const target = e.target.closest('.glass-card, button, .pos-card-clickable, .tactile-btn');
     if (!target) return;
 
+    // Do not trigger ripple on form inputs, selects, textareas, leaflets, or explicit no-ripple
+    if (e.target.closest('input, select, textarea, .leaflet-control, .no-ripple')) return;
+
     const rect = target.getBoundingClientRect();
+    if (rect.width === 0 || rect.height === 0) return;
+
     const ripple = document.createElement('span');
     ripple.className = 'water-ripple';
-    const size = Math.max(rect.width, rect.height);
+    const size = Math.max(rect.width, rect.height) * 1.4;
     ripple.style.width = ripple.style.height = `${size}px`;
     ripple.style.left = `${e.clientX - rect.left - size / 2}px`;
     ripple.style.top = `${e.clientY - rect.top - size / 2}px`;
 
-    const prevPos = window.getComputedStyle(target).position;
+    // Ensure the container clips the ripple inside its borders
+    const comp = window.getComputedStyle(target);
+    if (comp.overflow !== 'hidden') {
+      target.style.overflow = 'hidden';
+    }
+    const prevPos = comp.position;
     if (prevPos === 'static') {
       target.style.position = 'relative';
     }
@@ -4343,6 +4421,8 @@ function initWaterRippleEffect() {
     }, 650);
   }, { passive: true });
 }
+
+let scrollRevealObserver = null;
 
 // Full Staggered Bidirectional Scroll Reveal (Spring Physics & Observer for Scroll Down & Up)
 function initScrollReveal() {
@@ -4368,24 +4448,26 @@ function initScrollReveal() {
     return;
   }
 
-  const observer = new IntersectionObserver((entries) => {
-    entries.forEach(entry => {
-      if (entry.isIntersecting) {
-        entry.target.classList.add('is-revealed');
-      } else {
-        const rect = entry.target.getBoundingClientRect();
-        const vh = window.innerHeight || document.documentElement.clientHeight;
-        if (rect.top > vh || rect.bottom < 0) {
-          entry.target.classList.remove('is-revealed');
+  if (!scrollRevealObserver) {
+    scrollRevealObserver = new IntersectionObserver((entries) => {
+      entries.forEach(entry => {
+        if (entry.isIntersecting) {
+          entry.target.classList.add('is-revealed');
+        } else {
+          const rect = entry.target.getBoundingClientRect();
+          const vh = window.innerHeight || document.documentElement.clientHeight;
+          if (rect.top > vh || rect.bottom < 0) {
+            entry.target.classList.remove('is-revealed');
+          }
         }
-      }
+      });
+    }, {
+      rootMargin: '0px 0px -30px 0px',
+      threshold: 0.05
     });
-  }, {
-    rootMargin: '0px 0px -30px 0px',
-    threshold: 0.05
-  });
+  }
 
-  elements.forEach(el => observer.observe(el));
+  elements.forEach(el => scrollRevealObserver.observe(el));
 }
 
 // Window Load Bootstrap
@@ -4431,11 +4513,17 @@ window.addEventListener('DOMContentLoaded', () => {
     if (window.floodMap) {
       window.floodMap.invalidateSize();
     }
-    const activeDesktopBtn = document.querySelector('#desktop-navbar [data-nav-target].nav-active-pill') ||
-                             document.querySelector(`#desktop-navbar [data-nav-target="${state.currentView}"]`);
-    if (activeDesktopBtn) {
-      updateNavSlidingPill(activeDesktopBtn);
-    }
+    syncAllSlidingPills();
+  });
+
+  // Re-synchronize sliding pills once fonts and layout metrics are fully computed
+  if (document.fonts && document.fonts.ready) {
+    document.fonts.ready.then(() => {
+      syncAllSlidingPills();
+    });
+  }
+  window.addEventListener('load', () => {
+    syncAllSlidingPills();
   });
 
   // Initialize dynamic firmware snippet URL & Web Serial support check

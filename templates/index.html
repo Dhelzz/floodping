@@ -7,7 +7,7 @@
 
   <!-- PWA Metadata -->
   <link rel="manifest" href="/static/manifest.json">
-  <meta name="theme-color" content="#03050a">
+  <meta name="theme-color" content="#040508">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -77,10 +77,37 @@
       background: transparent;
     }
 
-    /* 2. Premium Smoked-Glass Obsidian (Linear / Apple Dark Glass) */
+    /* 2. Premium Prismatic Liquid Glass & Volumetric Stage (Linear / Apple Dark Glass) */
+    :root, body {
+      --status-glow-rgb: 6, 182, 212;      /* Teal/Cyan #06b6d4 */
+      --status-glow-rgb-alt: 16, 185, 129; /* Emerald #10b981 */
+      --status-beam-rgb: 14, 165, 233;     /* Sky #0ea5e9 */
+      transition: background-color 1.2s ease;
+    }
+    body[data-global-status="AMAN"] {
+      --status-glow-rgb: 6, 182, 212;      /* Teal / Cyan */
+      --status-glow-rgb-alt: 16, 185, 129; /* Emerald */
+      --status-beam-rgb: 14, 165, 233;
+    }
+    body[data-global-status="SIAGA"] {
+      --status-glow-rgb: 59, 130, 246;     /* Electric Blue #3b82f6 */
+      --status-glow-rgb-alt: 99, 102, 241; /* Indigo #6366f1 */
+      --status-beam-rgb: 79, 70, 229;
+    }
+    body[data-global-status="WASPADA"] {
+      --status-glow-rgb: 245, 158, 11;     /* Warm Amber #f59e0b */
+      --status-glow-rgb-alt: 217, 119, 6;  /* Amber-600 */
+      --status-beam-rgb: 245, 158, 11;
+    }
+    body[data-global-status="BAHAYA"] {
+      --status-glow-rgb: 239, 68, 68;      /* Deep Crimson #ef4444 */
+      --status-glow-rgb-alt: 220, 38, 38;  /* Red-600 */
+      --status-beam-rgb: 239, 68, 68;
+    }
+
     body {
       font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      background-color: #03050a;
+      background-color: #040508;
       color: #f1f5f9;
     }
 
@@ -89,16 +116,23 @@
       font-variant-numeric: tabular-nums;
     }
 
+    /* True Prismatic / Liquid Glass Cards */
     .glass-card {
       position: relative;
-      background: linear-gradient(180deg, rgba(255, 255, 255, 0.06) 0%, rgba(10, 15, 28, 0.72) 100%);
-      backdrop-filter: blur(20px) saturate(160%);
-      -webkit-backdrop-filter: blur(20px) saturate(160%);
-      border: 1px solid rgba(255, 255, 255, 0.08);
-      box-shadow: 0 12px 36px -6px rgba(0, 0, 0, 0.75), inset 0 1px 0 0 rgba(255, 255, 255, 0.22);
-      transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+      background: linear-gradient(155deg, rgba(255, 255, 255, 0.075) 0%, rgba(12, 16, 28, 0.62) 48%, rgba(255, 255, 255, 0.025) 100%);
+      backdrop-filter: blur(24px) saturate(185%);
+      -webkit-backdrop-filter: blur(24px) saturate(185%);
+      border: 1px solid rgba(255, 255, 255, 0.11);
+      box-shadow: 
+        inset 0 1px 0 rgba(255, 255, 255, 0.28), 
+        inset 1px 0 0 rgba(255, 255, 255, 0.10),
+        0 20px 45px -12px rgba(0, 0, 0, 0.75);
+      overflow: hidden;
+      transition: transform 0.35s cubic-bezier(0.34, 1.56, 0.64, 1), 
+                  border-color 0.25s ease, 
+                  box-shadow 0.25s ease;
     }
-    /* 2026 Liquid Glass Cursor Spotlight */
+    /* Liquid Glass Cursor Spotlight */
     .glass-card::before {
       content: '';
       position: absolute;
@@ -106,7 +140,7 @@
       border-radius: inherit;
       background: radial-gradient(
         360px circle at var(--mouse-x, -999px) var(--mouse-y, -999px),
-        rgba(56, 189, 248, 0.08),
+        rgba(var(--status-glow-rgb, 56, 189, 248), 0.10),
         transparent 65%
       );
       opacity: 0;
@@ -117,34 +151,163 @@
     .glass-card:hover::before {
       opacity: 1;
     }
-    .glass-card:hover {
-      border-color: rgba(255, 255, 255, 0.14);
-      box-shadow: 0 16px 44px -8px rgba(0, 0, 0, 0.85), inset 0 1px 0 0 rgba(255, 255, 255, 0.28);
+    /* Liquid Shimmer Sweep */
+    .glass-card:not(#hero-station-card):not(.pos-card-active)::after {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: -130%;
+      width: 60%;
+      height: 100%;
+      background: linear-gradient(
+        90deg,
+        transparent,
+        rgba(255, 255, 255, 0.03) 30%,
+        rgba(255, 255, 255, 0.15) 50%,
+        rgba(255, 255, 255, 0.03) 70%,
+        transparent
+      );
+      transform: skewX(-22deg);
+      pointer-events: none;
+      z-index: 2;
     }
+    .glass-card:not(#hero-station-card):not(.pos-card-active):hover::after {
+      left: 170%;
+      transition: left 0.95s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    .glass-card:hover {
+      border-color: rgba(255, 255, 255, 0.22);
+      box-shadow: 
+        inset 0 1px 0 rgba(255, 255, 255, 0.38), 
+        inset 1px 0 0 rgba(255, 255, 255, 0.16),
+        0 24px 50px -10px rgba(0, 0, 0, 0.85),
+        0 0 28px rgba(var(--status-glow-rgb, 6, 182, 212), 0.12);
+    }
+
     .glass-nav {
-      background: linear-gradient(180deg, rgba(6, 9, 18, 0.88) 0%, rgba(3, 5, 10, 0.82) 100%);
-      backdrop-filter: blur(20px) saturate(160%);
-      -webkit-backdrop-filter: blur(20px) saturate(160%);
-      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-      box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.6), inset 0 1px 0 0 rgba(255, 255, 255, 0.15);
+      background: linear-gradient(180deg, rgba(8, 12, 24, 0.88) 0%, rgba(4, 6, 12, 0.82) 100%);
+      backdrop-filter: blur(24px) saturate(185%);
+      -webkit-backdrop-filter: blur(24px) saturate(185%);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.10);
+      box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.6), inset 0 1px 0 0 rgba(255, 255, 255, 0.22);
     }
     .glass-modal {
-      background: linear-gradient(180deg, rgba(12, 17, 30, 0.95) 0%, rgba(5, 8, 16, 0.96) 100%);
-      backdrop-filter: blur(24px) saturate(160%);
-      -webkit-backdrop-filter: blur(24px) saturate(160%);
-      border: 1px solid rgba(255, 255, 255, 0.10);
-      box-shadow: 0 25px 60px -12px rgba(0, 0, 0, 0.95), inset 0 1px 0 0 rgba(255, 255, 255, 0.20);
+      background: linear-gradient(160deg, rgba(14, 20, 36, 0.94) 0%, rgba(6, 9, 18, 0.96) 100%);
+      backdrop-filter: blur(28px) saturate(190%);
+      -webkit-backdrop-filter: blur(28px) saturate(190%);
+      border: 1px solid rgba(255, 255, 255, 0.13);
+      box-shadow: 
+        0 25px 60px -12px rgba(0, 0, 0, 0.95), 
+        inset 0 1px 0 0 rgba(255, 255, 255, 0.28),
+        inset 1px 0 0 0 rgba(255, 255, 255, 0.12);
     }
     .glass-input {
-      background: rgba(5, 8, 16, 0.75);
-      border: 1px solid rgba(255, 255, 255, 0.08);
+      background: rgba(4, 6, 14, 0.78);
+      border: 1px solid rgba(255, 255, 255, 0.10);
       box-shadow: inset 0 2px 4px 0 rgba(0, 0, 0, 0.6);
       transition: border-color 0.2s ease, box-shadow 0.2s ease;
     }
     .glass-input:focus {
-      border-color: rgba(56, 189, 248, 0.6);
-      box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.18), inset 0 2px 4px 0 rgba(0, 0, 0, 0.6);
+      border-color: rgba(var(--status-glow-rgb, 56, 189, 248), 0.7);
+      box-shadow: 0 0 0 3px rgba(var(--status-glow-rgb, 56, 189, 248), 0.18), inset 0 2px 4px 0 rgba(0, 0, 0, 0.6);
     }
+
+    /* Tactile Spring Press & Micro-interaction */
+    button:not(:disabled):not(.no-tactile),
+    .tactile-btn,
+    .pos-card-clickable {
+      transition: transform 0.35s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.25s ease, background 0.25s ease;
+    }
+    button:not(:disabled):not(.no-tactile):hover,
+    .tactile-btn:hover,
+    .pos-card-clickable:hover {
+      transform: translateY(-2px);
+    }
+    button:not(:disabled):not(.no-tactile):active,
+    .tactile-btn:active,
+    .pos-card-clickable:active {
+      transform: scale(0.97);
+    }
+
+    /* 3-Layer Depth Stage CSS */
+    .topography-contour-layer {
+      position: fixed;
+      inset: 0;
+      opacity: 0.045;
+      pointer-events: none;
+      z-index: 0;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='560' height='560' viewBox='0 0 560 560'%3E%3Cg fill='none' stroke='%2338bdf8' stroke-width='1.2' stroke-linecap='round'%3E%3Cpath d='M-40 210 C70 140, 160 280, 300 200 C420 130, 490 260, 600 190' /%3E%3Cpath d='M-40 260 C90 180, 190 330, 330 240 C450 160, 510 300, 600 230' /%3E%3Cpath d='M-40 310 C110 220, 210 380, 360 280 C470 200, 530 350, 600 270' /%3E%3Cpath d='M-40 360 C130 270, 240 430, 390 320 C500 230, 550 400, 600 310' /%3E%3Cpath d='M-40 160 C80 90, 170 230, 310 150 C420 80, 500 210, 600 140' /%3E%3Cpath d='M-40 110 C90 40, 190 170, 320 100 C430 30, 510 150, 600 90' /%3E%3Cellipse cx='280' cy='280' rx='105' ry='60' transform='rotate(-22 280 280)' /%3E%3Cellipse cx='280' cy='280' rx='150' ry='85' transform='rotate(-22 280 280)' /%3E%3Cellipse cx='280' cy='280' rx='195' ry='115' transform='rotate(-22 280 280)' /%3E%3Cellipse cx='280' cy='280' rx='240' ry='150' transform='rotate(-22 280 280)' /%3E%3Cellipse cx='280' cy='280' rx='285' ry='185' transform='rotate(-22 280 280)' /%3E%3C/g%3E%3C/svg%3E");
+      background-size: 560px 560px;
+      mask-image: radial-gradient(ellipse at 50% 35%, black 25%, rgba(0,0,0,0.5) 60%, transparent 85%);
+      -webkit-mask-image: radial-gradient(ellipse at 50% 35%, black 25%, rgba(0,0,0,0.5) 60%, transparent 85%);
+    }
+
+    .volumetric-beam {
+      position: fixed;
+      top: -15%;
+      right: -10%;
+      width: 80vw;
+      height: 85vh;
+      max-width: 1200px;
+      max-height: 1100px;
+      background: conic-gradient(
+        from 218deg at 82% 14%,
+        transparent 0deg,
+        rgba(var(--status-glow-rgb, 6, 182, 212), 0.08) 25deg,
+        rgba(var(--status-glow-rgb, 6, 182, 212), 0.22) 50deg,
+        rgba(var(--status-beam-rgb, 14, 165, 233), 0.16) 72deg,
+        transparent 110deg
+      );
+      filter: blur(80px);
+      pointer-events: none;
+      mix-blend-mode: screen;
+      transform-origin: top right;
+      animation: beamBreathe 16s ease-in-out infinite alternate;
+      transition: background 1.2s ease;
+      z-index: 0;
+    }
+    @keyframes beamBreathe {
+      0% { transform: rotate(0deg) scale(0.98); opacity: 0.75; }
+      50% { transform: rotate(3deg) scale(1.04); opacity: 0.95; }
+      100% { transform: rotate(-2deg) scale(1); opacity: 0.8; }
+    }
+
+    .glass-sphere {
+      position: absolute;
+      border-radius: 50%;
+      pointer-events: none;
+      will-change: transform;
+      background: radial-gradient(circle at 30% 26%, 
+        rgba(255, 255, 255, 0.35) 0%, 
+        rgba(var(--status-glow-rgb, 6, 182, 212), 0.15) 24%, 
+        rgba(14, 20, 38, 0.70) 58%, 
+        rgba(4, 5, 8, 0.98) 92%);
+      box-shadow: 
+        inset 2px 3px 14px 0 rgba(255, 255, 255, 0.45),
+        inset -6px -8px 24px 0 rgba(var(--status-glow-rgb, 6, 182, 212), 0.32),
+        0 28px 75px -15px rgba(0, 0, 0, 0.95),
+        0 0 40px 0 rgba(var(--status-glow-rgb, 6, 182, 212), 0.20);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      transition: background 1.2s ease, box-shadow 1.2s ease;
+    }
+    @keyframes floatSphere1 {
+      0%, 100% { transform: translate(0, 0) rotate(0deg); }
+      33% { transform: translate(25px, -35px) rotate(4deg); }
+      66% { transform: translate(-20px, 20px) rotate(-3deg); }
+    }
+    @keyframes floatSphere2 {
+      0%, 100% { transform: translate(0, 0) rotate(0deg); }
+      33% { transform: translate(-30px, 25px) rotate(-5deg); }
+      66% { transform: translate(22px, -30px) rotate(3deg); }
+    }
+    @keyframes floatSphere3 {
+      0%, 100% { transform: translate(0, 0) rotate(0deg); }
+      33% { transform: translate(18px, 28px) rotate(3deg); }
+      66% { transform: translate(-25px, -18px) rotate(-4deg); }
+    }
+    .sphere-float-1 { animation: floatSphere1 22s ease-in-out infinite; }
+    .sphere-float-2 { animation: floatSphere2 26s ease-in-out infinite; }
+    .sphere-float-3 { animation: floatSphere3 19s ease-in-out infinite; }
 
     /* Active Glow & Iridescent Holographic Border for Selected Pos & Hero */
     @keyframes iridescentShift {
@@ -225,16 +388,70 @@
       filter: none !important;
     }
 
-    /* Bidirectional Scroll Reveal Animation */
+    /* Full Staggered Bidirectional Scroll Reveal Animation */
     .reveal-on-scroll {
       opacity: 0;
-      transform: translateY(18px) scale(0.985);
-      transition: opacity 0.5s cubic-bezier(0.22, 1, 0.36, 1), transform 0.5s cubic-bezier(0.22, 1, 0.36, 1);
-      will-change: opacity, transform;
+      transform: translateY(26px) scale(0.97);
+      filter: blur(6px);
+      transition: opacity 0.65s cubic-bezier(0.16, 1, 0.3, 1),
+                  transform 0.65s cubic-bezier(0.16, 1, 0.3, 1),
+                  filter 0.65s cubic-bezier(0.16, 1, 0.3, 1);
+      transition-delay: calc(var(--stagger-index, 0) * 60ms);
+      will-change: opacity, transform, filter;
     }
     .reveal-on-scroll.is-revealed {
       opacity: 1;
       transform: translateY(0) scale(1);
+      filter: blur(0);
+    }
+
+    /* Directional Slide-Blur Morph for View Switching */
+    @keyframes slideInRight {
+      from {
+        opacity: 0;
+        transform: translateX(28px) scale(0.985);
+        filter: blur(5px);
+      }
+      to {
+        opacity: 1;
+        transform: translateX(0) scale(1);
+        filter: blur(0);
+      }
+    }
+    @keyframes slideInLeft {
+      from {
+        opacity: 0;
+        transform: translateX(-28px) scale(0.985);
+        filter: blur(5px);
+      }
+      to {
+        opacity: 1;
+        transform: translateX(0) scale(1);
+        filter: blur(0);
+      }
+    }
+    .view-slide-right {
+      animation: slideInRight 320ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+    .view-slide-left {
+      animation: slideInLeft 320ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+
+    /* Station Morph Transition (Hero & Bento Metrics) */
+    .station-morph {
+      animation: stationMorph 300ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+    @keyframes stationMorph {
+      0% {
+        opacity: 0.7;
+        transform: scale(0.985);
+        filter: blur(3px);
+      }
+      100% {
+        opacity: 1;
+        transform: scale(1);
+        filter: blur(0);
+      }
     }
 
     /* Smooth Slide-Fade Morph for Tab/Station Switching */
@@ -255,6 +472,24 @@
     /* Sliding Nav Pill Smooth Transition */
     #nav-sliding-pill, #subtab-sliding-pill {
       transition: all 280ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    /* Accessibility: Respect Reduced Motion */
+    @media (prefers-reduced-motion: reduce) {
+      *, ::before, ::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+      }
+      .reveal-on-scroll {
+        opacity: 1 !important;
+        transform: none !important;
+        filter: none !important;
+      }
+      .glass-sphere, .volumetric-beam {
+        animation: none !important;
+        transform: none !important;
+      }
     }
     .leaflet-popup-content-wrapper {
       background: rgba(8, 14, 26, 0.95) !important;
@@ -349,7 +584,7 @@
     window.VAPID_PUBLIC_KEY = "{{ vapid_public_key }}";
   </script>
 </head>
-<body class="bg-[#03050a] text-slate-100 min-h-screen flex flex-col font-sans antialiased selection:bg-cyan-500 selection:text-white pb-20 md:pb-6 relative overflow-x-hidden">
+<body class="bg-[#040508] text-slate-100 min-h-screen flex flex-col font-sans antialiased selection:bg-cyan-500 selection:text-white pb-20 md:pb-6 relative overflow-x-hidden" data-global-status="AMAN">
 
   <!-- Top Reading Progress Hairline -->
   <div id="scroll-progress-bar" class="fixed top-0 left-0 h-[2px] w-0 bg-gradient-to-r from-cyan-400 via-teal-400 to-emerald-400 z-50 transition-all duration-75 shadow-[0_0_8px_rgba(6,182,212,0.8)] pointer-events-none"></div>
@@ -357,7 +592,24 @@
   <!-- Floating Toast Notification Stack -->
   <div id="toast-container" class="fixed top-4 right-4 z-[9999] flex flex-col space-y-2 pointer-events-none max-w-sm w-full px-3 sm:px-0"></div>
 
-  <!-- Ambient Radial Mesh Glows, Subtle Frosted Acrylic Noise & Dotted Glass Grid -->
+  <!-- 3-LAYER DEPTH STAGE: Topography Contour Motif + Volumetric Light Beam + 3D Rim-Lit Glass Spheres -->
+  <!-- Layer 1: Topographic Elevation Contour Lines Pattern (Hydrology/Flood Monitoring Motif) -->
+  <div class="topography-contour-layer"></div>
+
+  <!-- Layer 2: Volumetric Top-Right Diagonal Light Beam -->
+  <div class="volumetric-beam"></div>
+
+  <!-- Layer 3: 3D Rim-Lit Floating Glass Spheres with Parallax Motion -->
+  <div id="parallax-spheres-container" class="fixed inset-0 overflow-hidden pointer-events-none z-0">
+    <!-- Sphere 1: Primary Upper-Right -->
+    <div id="glass-sphere-1" class="glass-sphere sphere-float-1 w-72 h-72 sm:w-96 sm:h-96 -top-12 -right-16 opacity-85"></div>
+    <!-- Sphere 2: Secondary Mid-Left -->
+    <div id="glass-sphere-2" class="glass-sphere sphere-float-2 w-56 h-56 sm:w-72 sm:h-72 top-[38%] -left-20 opacity-80"></div>
+    <!-- Sphere 3: Tertiary Lower-Right -->
+    <div id="glass-sphere-3" class="glass-sphere sphere-float-3 w-48 h-48 sm:w-60 sm:h-60 bottom-[12%] right-[15%] opacity-75"></div>
+  </div>
+
+  <!-- Ambient Status-Reactive Mesh Glows & Subtle Frosted Noise Grid -->
   <div class="fixed inset-0 overflow-hidden pointer-events-none z-0">
     <!-- Subtle frosted acrylic noise / grain (opacity: 0.025) for authentic frosted glass texture -->
     <div class="absolute inset-0 opacity-[0.025] mix-blend-screen pointer-events-none" style="background-image: url(&quot;data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)'/%3E%3C/svg%3E&quot;);"></div>
@@ -365,10 +617,10 @@
     <!-- Subtle frosted dot grid -->
     <div class="absolute inset-0 bg-[radial-gradient(rgba(255,255,255,0.04)_1px,transparent_1px)] [background-size:24px_24px] opacity-35"></div>
 
-    <!-- Refined Smoked Ambient Orbs (Corner-focused, 12%-16% opacity, deep cyan & midnight indigo on #03050a) -->
-    <div class="absolute -top-32 -left-32 w-[38rem] h-[38rem] bg-cyan-500/[0.14] rounded-full blur-[140px]"></div>
-    <div class="absolute -bottom-32 -right-32 w-[40rem] h-[40rem] bg-indigo-700/[0.15] rounded-full blur-[150px]"></div>
-    <div class="absolute top-1/3 -left-28 w-[28rem] h-[28rem] bg-sky-600/[0.12] rounded-full blur-[130px]"></div>
+    <!-- Ambient Status-Reactive Radial Glow Orbs -->
+    <div class="absolute -top-32 -left-32 w-[38rem] h-[38rem] rounded-full blur-[140px] transition-colors duration-1000" style="background-color: rgba(var(--status-glow-rgb), 0.16);"></div>
+    <div class="absolute -bottom-32 -right-32 w-[40rem] h-[40rem] rounded-full blur-[150px] transition-colors duration-1000" style="background-color: rgba(var(--status-glow-rgb-alt), 0.15);"></div>
+    <div class="absolute top-1/3 -left-28 w-[28rem] h-[28rem] rounded-full blur-[130px] transition-colors duration-1000" style="background-color: rgba(var(--status-beam-rgb), 0.12);"></div>
     <div class="absolute bottom-1/4 left-1/3 w-[26rem] h-[26rem] bg-indigo-950/[0.16] rounded-full blur-[140px]"></div>
   </div>
 
@@ -622,7 +874,7 @@
     <div id="view-dashboard" class="app-view space-y-5">
 
       <!-- TOP COMPACT KPI BAR (4 Mini Glass Pills) -->
-      <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      <div id="kpi-summary-bar" class="grid grid-cols-2 lg:grid-cols-4 gap-3 reveal-on-scroll">
         <!-- KPI 1: Pos Aktif -->
         <div class="glass-card p-3 rounded-2xl flex items-center space-x-3">
           <div class="p-2.5 rounded-xl bg-cyan-500/10 border border-cyan-500/20 text-cyan-400 shrink-0">
@@ -678,7 +930,7 @@
       </div>
 
       <!-- All-Stations Overview Strip -->
-      <div class="space-y-2">
+      <div class="space-y-2 reveal-on-scroll">
         <div class="flex items-center justify-between text-xs text-slate-400 font-semibold px-1">
           <span class="flex items-center space-x-1.5">
             <i data-lucide="layers" class="w-3.5 h-3.5 text-cyan-400 stroke-[1.75]"></i>
@@ -692,7 +944,7 @@
       </div>
 
       <!-- Selected Post Hero Banner -->
-      <div id="hero-station-card" class="glass-card relative overflow-hidden rounded-2xl p-5 md:p-6 shadow-2xl">
+      <div id="hero-station-card" class="glass-card relative overflow-hidden rounded-2xl p-5 md:p-6 shadow-2xl reveal-on-scroll">
         <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div class="space-y-1.5">
             <div class="flex items-center space-x-2">
@@ -736,7 +988,7 @@
       </div>
 
       <!-- Telemetry Cards Grid -->
-      <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+      <div id="hero-bento-metrics" class="grid grid-cols-1 md:grid-cols-4 gap-4 reveal-on-scroll">
 
         <!-- Water Height Card with Radial Arc & Liquid Wave -->
         <div class="glass-card md:col-span-2 p-5 rounded-2xl relative overflow-hidden flex flex-col justify-between">
@@ -874,7 +1126,7 @@
       </div>
 
       <!-- Interactive Dark Mode Map Card: Peta Sebaran Pos Pemantauan (Leaflet CDN) -->
-      <div class="glass-card p-4 sm:p-5 rounded-2xl space-y-3 relative z-10 isolate">
+      <div class="glass-card p-4 sm:p-5 rounded-2xl space-y-3 relative z-10 isolate reveal-on-scroll">
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-2.5 border-b border-white/10">
           <div class="flex items-center space-x-2.5">
             <div class="p-2 rounded-xl bg-cyan-500/10 border border-cyan-500/20 text-cyan-400 shrink-0">
@@ -971,7 +1223,7 @@
         </div>
 
         <!-- Recent Alerts Mini-Feed (1/3) -->
-        <div class="lg:col-span-1 glass-card p-5 rounded-2xl space-y-3 flex flex-col justify-between">
+        <div class="lg:col-span-1 glass-card p-5 rounded-2xl space-y-3 flex flex-col justify-between reveal-on-scroll">
           <div>
             <div class="flex items-center justify-between pb-2.5 border-b border-white/10">
               <div class="flex items-center space-x-2">
@@ -1044,7 +1296,7 @@
         </button>
       </div>
 
-      <div id="posts-list-cards" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+      <div id="posts-list-cards" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 reveal-on-scroll">
         <!-- Rendered dynamically by app.js -->
       </div>
     </div>
@@ -1084,7 +1336,7 @@
       </div>
 
       <!-- Desktop Log Table (md:block) -->
-      <div class="glass-card rounded-2xl overflow-hidden shadow-2xl hidden md:block">
+      <div class="glass-card rounded-2xl overflow-hidden shadow-2xl hidden md:block reveal-on-scroll">
         <div class="overflow-x-auto">
           <table class="w-full text-left border-collapse">
             <thead>
@@ -1107,20 +1359,20 @@
       </div>
 
       <!-- Mobile Telemetry Cards (md:hidden) -->
-      <div id="log-mobile-cards" class="md:hidden space-y-2.5">
+      <div id="log-mobile-cards" class="md:hidden space-y-2.5 reveal-on-scroll">
         <div class="p-4 text-center text-slate-500 text-xs glass-card rounded-2xl">Memuat log telemetri...</div>
       </div>
     </div>
 
     <!-- VIEW 4: PENGATURAN & ESP32 CONFIG (Organized into 4 Clean Sub-Tabs) -->
     <div id="view-settings" class="app-view hidden space-y-5">
-      <div>
+      <div class="reveal-on-scroll">
         <h2 class="text-lg font-black text-white">Pengaturan & Konfigurasi Sistem</h2>
         <p class="text-xs text-slate-400">Kelola pos pemantauan, skenario simulasi alarm, Web Push PWA, dan firmware ESP32</p>
       </div>
 
       <!-- Segmented Sub-Tab Bar (Responsive 2x2 grid on mobile, flex on desktop) -->
-      <div class="grid grid-cols-2 md:flex md:items-center gap-1.5 bg-slate-950/70 p-1.5 rounded-2xl border border-white/10 text-xs font-bold shadow-inner">
+      <div class="grid grid-cols-2 md:flex md:items-center gap-1.5 bg-slate-950/70 p-1.5 rounded-2xl border border-white/10 text-xs font-bold shadow-inner reveal-on-scroll">
         <button onclick="switchSettingsTab('general')" data-settings-tab="general" class="settings-tab-btn flex items-center justify-center space-x-2 px-3 py-2.5 rounded-xl transition-all focus:outline-none whitespace-nowrap bg-cyan-500/15 text-cyan-400 border border-cyan-500/30 shadow-sm">
           <i data-lucide="bell-ring" class="w-4 h-4 stroke-[1.75] shrink-0"></i>
           <span>Umum & Notifikasi</span>

@@ -724,22 +724,29 @@ function updateNavSlidingPill(activeBtn) {
   pill.style.opacity = '1';
 }
 
-// Navigation View Switcher (Smooth Active Pill Indicator & Slide-Fade Morph)
+const VIEW_ORDER = { 'dashboard': 0, 'posts': 1, 'log': 2, 'settings': 3 };
+
+// Navigation View Switcher (Directional Slide-Blur Morph & Smooth Active Pill Indicator)
 function switchView(viewName) {
   if (viewName === 'settings' && !state.operator) {
     showToast('Akses Terbatas', 'Menu Pengaturan dikunci dan hanya dapat diakses oleh Akun Operator.', 'warning');
     openLoginModal();
     return;
   }
+  const oldIndex = VIEW_ORDER[state.currentView] ?? 0;
+  const newIndex = VIEW_ORDER[viewName] ?? 0;
   state.currentView = viewName;
 
-  document.querySelectorAll('.app-view').forEach(el => el.classList.add('hidden'));
+  document.querySelectorAll('.app-view').forEach(el => {
+    el.classList.add('hidden');
+    el.classList.remove('view-slide-right', 'view-slide-left', 'fade-morph');
+  });
   const activeView = document.getElementById(`view-${viewName}`);
   if (activeView) {
     activeView.classList.remove('hidden');
-    activeView.classList.remove('fade-morph');
-    void activeView.offsetWidth;
-    activeView.classList.add('fade-morph');
+    const animClass = newIndex >= oldIndex ? 'view-slide-right' : 'view-slide-left';
+    activeView.classList.add(animClass);
+    setTimeout(() => activeView.classList.remove(animClass), 400);
   }
 
   // Desktop active pill classes
@@ -824,15 +831,19 @@ function switchSettingsTab(tabName) {
   }
 }
 
-// Select Monitoring Station (with Smooth Slide-Fade Morph)
+// Select Monitoring Station (with Smooth Tactile Morph)
 function selectPost(deviceId) {
   state.selectedPost = deviceId;
   const heroCard = document.getElementById('hero-station-card');
-  if (heroCard) {
-    heroCard.classList.remove('fade-morph');
-    void heroCard.offsetWidth;
-    heroCard.classList.add('fade-morph');
-  }
+  const heroMetrics = document.getElementById('hero-bento-metrics');
+  [heroCard, heroMetrics].forEach(el => {
+    if (el) {
+      el.classList.remove('station-morph', 'fade-morph');
+      void el.offsetWidth;
+      el.classList.add('station-morph');
+      setTimeout(() => el.classList.remove('station-morph'), 350);
+    }
+  });
   updateDashboardHero();
   updateStationStrip();
   loadTelemetryChart(deviceId);
@@ -876,22 +887,22 @@ function updateStationStrip() {
     html += `
       <div onclick="selectPost('${pid}')" 
            class="glass-card cursor-pointer transition-all p-3.5 rounded-2xl border ${isSelected ? 'pos-card-active border-cyan-400/60 ring-1 ring-cyan-400/40' : 'hover:border-white/20'} flex items-center justify-between">
-        <div class="flex items-center space-x-3">
-          <div class="w-2.5 h-9 rounded-full ${badge.color} ${badge.glow}"></div>
-          <div>
-            <div class="flex items-center space-x-1.5">
-              <span class="font-bold text-sm text-slate-100">${pid}</span>
+        <div class="flex items-center space-x-3 min-w-0">
+          <div class="w-2.5 h-9 rounded-full ${badge.color} ${badge.glow} shrink-0"></div>
+          <div class="min-w-0">
+            <div class="flex items-center space-x-1.5 flex-wrap gap-1.5">
+              <span class="font-bold text-sm text-slate-100 whitespace-nowrap shrink-0">${pid}</span>
               ${isRealOnline 
-                ? '<span class="text-[9px] px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 font-bold border border-emerald-500/30 flex items-center space-x-1"><span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span><span>ONLINE</span></span>'
-                : '<span class="text-[9px] px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-300 font-bold border border-rose-500/30 flex items-center space-x-1"><span class="w-1.5 h-1.5 rounded-full bg-rose-400"></span><span>TERPUTUS</span></span>'}
-              ${isOverride ? '<span class="text-[9px] px-1.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 font-bold border border-amber-500/30 flex items-center space-x-1"><i data-lucide="flask-conical" class="w-2.5 h-2.5 stroke-[2]"></i><span>UJI SIMULASI</span></span>' : ''}
+                ? '<span class="text-[9px] px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 font-bold border border-emerald-500/30 flex items-center space-x-1 shrink-0"><span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span><span>ONLINE</span></span>'
+                : '<span class="text-[9px] px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-300 font-bold border border-rose-500/30 flex items-center space-x-1 shrink-0"><span class="w-1.5 h-1.5 rounded-full bg-rose-400"></span><span>TERPUTUS</span></span>'}
+              ${isOverride ? '<span class="text-[9px] px-1.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 font-bold border border-amber-500/30 flex items-center space-x-1 shrink-0"><i data-lucide="flask-conical" class="w-2.5 h-2.5 stroke-[2]"></i><span>UJI SIMULASI</span></span>' : ''}
             </div>
-            <div class="text-xs text-slate-400 truncate max-w-[140px] sm:max-w-[200px]">${pInfo.name || pid}</div>
+            <div class="text-xs text-slate-400 truncate max-w-[140px] sm:max-w-[200px] mt-0.5">${pInfo.name || pid}</div>
           </div>
         </div>
-        <div class="text-right">
-          <div class="text-sm font-black font-mono text-slate-100 tabular-nums">${displayWater} <span class="text-xs font-normal text-slate-400">cm</span></div>
-          <span class="inline-flex items-center space-x-1 text-[10px] font-black px-2.5 py-0.5 rounded-full ${badge.badgeBg} border ${badge.glow}">
+        <div class="text-right shrink-0 ml-2">
+          <div class="text-sm font-black font-mono text-slate-100 tabular-nums whitespace-nowrap">${displayWater} <span class="text-xs font-normal text-slate-400">cm</span></div>
+          <span class="inline-flex items-center space-x-1 text-[10px] font-black px-2.5 py-0.5 rounded-full ${badge.badgeBg} border ${badge.glow} shrink-0 whitespace-nowrap">
             <i data-lucide="${badge.icon}" class="w-3 h-3 stroke-[2]"></i>
             <span>${badge.text}</span>
           </span>
@@ -1517,6 +1528,10 @@ function updateKpiBar() {
   // KPI 4: Stream Status
   const isWsOpen = state.ws && state.ws.readyState === WebSocket.OPEN;
   updateWebSocketStatus(isWsOpen);
+
+  // Status-Reactive Atmosphere: update data-global-status on body
+  const reactiveStatus = ['AMAN', 'SIAGA', 'WASPADA', 'BAHAYA'].includes(highestStatus) ? highestStatus : 'AMAN';
+  document.body.setAttribute('data-global-status', reactiveStatus);
 
   lucide.createIcons();
 }
@@ -3851,12 +3866,49 @@ function initScrollProgressBar() {
   updateBar();
 }
 
-// Bidirectional Scroll Reveal (Runs forward on scroll down and reverse on scroll up past element)
+// 3D Rim-Lit Floating Glass Spheres Parallax (Smooth translate3d via requestAnimationFrame)
+function initSpheresParallax() {
+  if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const s1 = document.getElementById('glass-sphere-1');
+  const s2 = document.getElementById('glass-sphere-2');
+  const s3 = document.getElementById('glass-sphere-3');
+  if (!s1 && !s2 && !s3) return;
+
+  let ticking = false;
+  window.addEventListener('scroll', () => {
+    if (!ticking) {
+      window.requestAnimationFrame(() => {
+        const sy = window.scrollY || window.pageYOffset || 0;
+        if (s1) s1.style.transform = `translate3d(0, ${(sy * 0.12).toFixed(1)}px, 0)`;
+        if (s2) s2.style.transform = `translate3d(0, ${(sy * -0.09).toFixed(1)}px, 0)`;
+        if (s3) s3.style.transform = `translate3d(0, ${(sy * 0.06).toFixed(1)}px, 0)`;
+        ticking = false;
+      });
+      ticking = true;
+    }
+  }, { passive: true });
+}
+
+// Full Staggered Bidirectional Scroll Reveal (Spring Physics & Observer for Scroll Down & Up)
 function initScrollReveal() {
   const elements = document.querySelectorAll('.reveal-on-scroll');
   if (!elements || elements.length === 0) return;
 
-  if (!('IntersectionObserver' in window)) {
+  // Stagger siblings automatically if not manually assigned
+  elements.forEach(el => {
+    if (!el.style.getPropertyValue('--stagger-index')) {
+      const parent = el.parentElement;
+      if (parent) {
+        const siblings = Array.from(parent.querySelectorAll(':scope > .reveal-on-scroll'));
+        const idx = siblings.indexOf(el);
+        if (idx >= 0) {
+          el.style.setProperty('--stagger-index', Math.min(idx, 6));
+        }
+      }
+    }
+  });
+
+  if (!('IntersectionObserver' in window) || (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)) {
     elements.forEach(el => el.classList.add('is-revealed'));
     return;
   }
@@ -3867,14 +3919,15 @@ function initScrollReveal() {
         entry.target.classList.add('is-revealed');
       } else {
         const rect = entry.target.getBoundingClientRect();
-        if (rect.top > (window.innerHeight || document.documentElement.clientHeight)) {
+        const vh = window.innerHeight || document.documentElement.clientHeight;
+        if (rect.top > vh || rect.bottom < 0) {
           entry.target.classList.remove('is-revealed');
         }
       }
     });
   }, {
-    rootMargin: '0px 0px -40px 0px',
-    threshold: 0.08
+    rootMargin: '0px 0px -30px 0px',
+    threshold: 0.05
   });
 
   elements.forEach(el => observer.observe(el));
@@ -3905,8 +3958,9 @@ window.addEventListener('DOMContentLoaded', () => {
   // Explicitly activate dashboard active pill styling on load
   switchView('dashboard');
 
-  // Initialize Reading Progress & Scroll Reveal
+  // Initialize Reading Progress, Parallax & Scroll Reveal
   initScrollProgressBar();
+  initSpheresParallax();
   initScrollReveal();
 
   // Initialize Quick Command Palette

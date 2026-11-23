@@ -7,7 +7,7 @@
 
   <!-- PWA Metadata -->
   <link rel="manifest" href="/static/manifest.json">
-  <meta name="theme-color" content="#060911">
+  <meta name="theme-color" content="#03050a">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
@@ -49,10 +49,34 @@
   <script src="https://unpkg.com/lucide@latest"></script>
 
   <style>
-    /* Industrial Refined Dark Glassmorphism */
+    /* 1. Custom Dark Slim Scrollbars (Windows, macOS & Modern Browsers) */
+    * {
+      scrollbar-width: thin;
+      scrollbar-color: rgba(148, 163, 184, 0.25) transparent;
+    }
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(148, 163, 184, 0.25);
+      border-radius: 9999px;
+      transition: background-color 0.2s ease;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: rgba(56, 189, 248, 0.5);
+    }
+    ::-webkit-scrollbar-corner {
+      background: transparent;
+    }
+
+    /* 2. Premium Smoked-Glass Obsidian (Linear / Apple Dark Glass) */
     body {
       font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      background-color: #030612;
+      background-color: #03050a;
       color: #f1f5f9;
     }
 
@@ -63,11 +87,11 @@
 
     .glass-card {
       position: relative;
-      background: linear-gradient(135deg, rgba(255, 255, 255, 0.09) 0%, rgba(15, 23, 42, 0.45) 45%, rgba(255, 255, 255, 0.03) 100%);
-      backdrop-filter: blur(24px) saturate(190%);
-      -webkit-backdrop-filter: blur(24px) saturate(190%);
-      border: 1px solid rgba(255, 255, 255, 0.16);
-      box-shadow: 0 12px 40px -8px rgba(0, 0, 0, 0.7), inset 0 1px 1px 0 rgba(255, 255, 255, 0.35), inset 0 0 24px 0 rgba(56, 189, 248, 0.04);
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.06) 0%, rgba(10, 15, 28, 0.72) 100%);
+      backdrop-filter: blur(20px) saturate(160%);
+      -webkit-backdrop-filter: blur(20px) saturate(160%);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      box-shadow: 0 12px 36px -6px rgba(0, 0, 0, 0.75), inset 0 1px 0 0 rgba(255, 255, 255, 0.22);
       transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
     }
     .glass-card::before {
@@ -75,36 +99,56 @@
       position: absolute;
       inset: 0;
       border-radius: inherit;
-      background: linear-gradient(135deg, rgba(255, 255, 255, 0.12) 0%, rgba(255, 255, 255, 0.02) 25%, transparent 65%);
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.05) 0%, rgba(255, 255, 255, 0.01) 30%, transparent 60%);
       pointer-events: none;
     }
     .glass-card:hover {
-      border-color: rgba(56, 189, 248, 0.38);
-      box-shadow: 0 16px 48px -10px rgba(0, 0, 0, 0.8), 0 0 28px 2px rgba(56, 189, 248, 0.14), inset 0 1px 1px 0 rgba(255, 255, 255, 0.45);
+      border-color: rgba(255, 255, 255, 0.14);
+      box-shadow: 0 16px 44px -8px rgba(0, 0, 0, 0.85), inset 0 1px 0 0 rgba(255, 255, 255, 0.28);
     }
     .glass-nav {
-      background: linear-gradient(180deg, rgba(6, 11, 26, 0.88) 0%, rgba(3, 6, 18, 0.80) 100%);
-      backdrop-filter: blur(24px) saturate(190%);
-      -webkit-backdrop-filter: blur(24px) saturate(190%);
-      border-bottom: 1px solid rgba(255, 255, 255, 0.14);
-      box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.6), inset 0 1px 1px 0 rgba(255, 255, 255, 0.25);
+      background: linear-gradient(180deg, rgba(6, 9, 18, 0.88) 0%, rgba(3, 5, 10, 0.82) 100%);
+      backdrop-filter: blur(20px) saturate(160%);
+      -webkit-backdrop-filter: blur(20px) saturate(160%);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.6), inset 0 1px 0 0 rgba(255, 255, 255, 0.15);
     }
     .glass-modal {
-      background: linear-gradient(145deg, rgba(10, 16, 32, 0.94) 0%, rgba(3, 6, 18, 0.96) 100%);
-      backdrop-filter: blur(28px) saturate(200%);
-      -webkit-backdrop-filter: blur(28px) saturate(200%);
-      border: 1px solid rgba(255, 255, 255, 0.18);
-      box-shadow: 0 25px 65px -12px rgba(0, 0, 0, 0.95), inset 0 1px 1px 0 rgba(255, 255, 255, 0.35);
+      background: linear-gradient(180deg, rgba(12, 17, 30, 0.95) 0%, rgba(5, 8, 16, 0.96) 100%);
+      backdrop-filter: blur(24px) saturate(160%);
+      -webkit-backdrop-filter: blur(24px) saturate(160%);
+      border: 1px solid rgba(255, 255, 255, 0.10);
+      box-shadow: 0 25px 60px -12px rgba(0, 0, 0, 0.95), inset 0 1px 0 0 rgba(255, 255, 255, 0.20);
     }
     .glass-input {
-      background: rgba(4, 9, 20, 0.85);
-      border: 1px solid rgba(255, 255, 255, 0.14);
-      box-shadow: inset 0 2px 4px 0 rgba(0, 0, 0, 0.5);
+      background: rgba(5, 8, 16, 0.75);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      box-shadow: inset 0 2px 4px 0 rgba(0, 0, 0, 0.6);
       transition: border-color 0.2s ease, box-shadow 0.2s ease;
     }
     .glass-input:focus {
-      border-color: rgba(56, 189, 248, 0.75);
-      box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.25), inset 0 2px 4px 0 rgba(0, 0, 0, 0.5);
+      border-color: rgba(56, 189, 248, 0.6);
+      box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.18), inset 0 2px 4px 0 rgba(0, 0, 0, 0.6);
+    }
+
+    /* Active Glow Effect for Selected Pos & Primary Action Buttons */
+    .pos-card-active,
+    .glass-card-active {
+      border-color: rgba(56, 189, 248, 0.55) !important;
+      background: linear-gradient(180deg, rgba(14, 165, 233, 0.12) 0%, rgba(8, 16, 32, 0.85) 100%) !important;
+      box-shadow: 0 10px 32px -4px rgba(0, 0, 0, 0.8), 0 0 20px 2px rgba(56, 189, 248, 0.18), inset 0 1px 0 0 rgba(255, 255, 255, 0.35) !important;
+    }
+
+    /* Primary Action Buttons Refined Glow */
+    .btn-glow-primary,
+    button.bg-gradient-to-r:not(.no-glow) {
+      box-shadow: 0 4px 20px -2px rgba(14, 165, 233, 0.35), inset 0 1px 0 0 rgba(255, 255, 255, 0.3);
+      transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    .btn-glow-primary:hover,
+    button.bg-gradient-to-r:not(.no-glow):hover {
+      box-shadow: 0 6px 24px 0 rgba(14, 165, 233, 0.5), inset 0 1px 0 0 rgba(255, 255, 255, 0.45);
+      transform: translateY(-1px);
     }
 
     /* Custom Glossy Range Sliders */
@@ -148,21 +192,24 @@
     window.VAPID_PUBLIC_KEY = "{{ vapid_public_key }}";
   </script>
 </head>
-<body class="bg-[#030612] text-slate-100 min-h-screen flex flex-col font-sans antialiased selection:bg-cyan-500 selection:text-white pb-20 md:pb-6 relative overflow-x-hidden">
+<body class="bg-[#03050a] text-slate-100 min-h-screen flex flex-col font-sans antialiased selection:bg-cyan-500 selection:text-white pb-20 md:pb-6 relative overflow-x-hidden">
 
   <!-- Floating Toast Notification Stack -->
   <div id="toast-container" class="fixed top-4 right-4 z-[9999] flex flex-col space-y-2 pointer-events-none max-w-sm w-full px-3 sm:px-0"></div>
 
-  <!-- Ambient Radial Mesh Glows & Dotted Frosted Glass Grid -->
+  <!-- Ambient Radial Mesh Glows, Subtle Frosted Acrylic Noise & Dotted Glass Grid -->
   <div class="fixed inset-0 overflow-hidden pointer-events-none z-0">
-    <!-- Subtle frosted dot grid (reveals true glassmorphism upon scrolling) -->
-    <div class="absolute inset-0 bg-[radial-gradient(rgba(255,255,255,0.06)_1px,transparent_1px)] [background-size:24px_24px] opacity-40"></div>
+    <!-- Subtle frosted acrylic noise / grain (opacity: 0.025) for authentic frosted glass texture -->
+    <div class="absolute inset-0 opacity-[0.025] mix-blend-screen pointer-events-none" style="background-image: url(&quot;data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)'/%3E%3C/svg%3E&quot;);"></div>
 
-    <!-- Radiant Neon Orbs for True Glass Reflection -->
-    <div class="absolute -top-24 -left-24 w-[34rem] h-[34rem] bg-cyan-400/28 rounded-full blur-[110px]"></div>
-    <div class="absolute top-1/4 -right-24 w-[32rem] h-[32rem] bg-indigo-600/30 rounded-full blur-[110px]"></div>
-    <div class="absolute -bottom-24 left-1/4 w-[34rem] h-[34rem] bg-violet-600/22 rounded-full blur-[110px]"></div>
-    <div class="absolute top-2/3 right-1/4 w-88 h-88 bg-emerald-500/18 rounded-full blur-[100px]"></div>
+    <!-- Subtle frosted dot grid -->
+    <div class="absolute inset-0 bg-[radial-gradient(rgba(255,255,255,0.04)_1px,transparent_1px)] [background-size:24px_24px] opacity-35"></div>
+
+    <!-- Refined Smoked Ambient Orbs (Corner-focused, 12%-16% opacity, deep cyan & midnight indigo on #03050a) -->
+    <div class="absolute -top-32 -left-32 w-[38rem] h-[38rem] bg-cyan-500/[0.14] rounded-full blur-[140px]"></div>
+    <div class="absolute -bottom-32 -right-32 w-[40rem] h-[40rem] bg-indigo-700/[0.15] rounded-full blur-[150px]"></div>
+    <div class="absolute top-1/3 -left-28 w-[28rem] h-[28rem] bg-sky-600/[0.12] rounded-full blur-[130px]"></div>
+    <div class="absolute bottom-1/4 left-1/3 w-[26rem] h-[26rem] bg-indigo-950/[0.16] rounded-full blur-[140px]"></div>
   </div>
 
   <!-- Top Global Header -->
@@ -1073,7 +1120,7 @@
             <div class="relative">
               <pre id="firmware-code-block" class="bg-slate-950/85 text-slate-300 p-3.5 rounded-xl text-[11px] font-mono overflow-x-auto max-h-48 border border-white/10 select-text leading-relaxed">
 // Endpoint & Kunci Dinamis Otomatis
-const char* SERVER_URL = "<span id="firmware-server-url" class="text-cyan-400 font-bold">https://floodping.up.railway.app/api/v1/telemetry</span>";
+const char* SERVER_URL = "<span id="firmware-server-url" class="text-cyan-400 font-bold">https://floodping-py.up.railway.app/api/v1/telemetry</span>";
 const char* API_KEY    = "<span id="firmware-api-key" class="text-emerald-400 font-bold">{{ api_key }}</span>";
 
 HTTPClient http;

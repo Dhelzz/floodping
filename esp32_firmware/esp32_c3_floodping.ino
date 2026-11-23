@@ -37,7 +37,7 @@ const char* WIFI_PASSWORD = "YOUR_WIFI_PASSWORD";
 
 // --- Server Endpoints ---
 // Railway Cloud Production HTTPS URL:
-const char* SERVER_URL    = "https://floodping-production.up.railway.app/api/v1/telemetry";
+const char* SERVER_URL    = "https://floodping-py.up.railway.app/api/v1/telemetry";
 // Local Fallback / Development URL (uncomment if testing on local WiFi):
 // const char* SERVER_URL = "http://192.168.1.10:8000/api/v1/telemetry";
 
@@ -113,6 +113,7 @@ void setup() {
 
   // Connect WiFi
   WiFi.mode(WIFI_STA);
+  WiFi.setTxPower(WIFI_POWER_8_5dBm);
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
   Serial.printf("[WiFi] Connecting to %s", WIFI_SSID);
 
@@ -342,7 +343,7 @@ void loop() {
 
     http.addHeader("Content-Type", "application/json");
     http.addHeader("X-API-Key", API_KEY);
-    http.setTimeout(4000);
+    http.setTimeout(15000);
 
     int httpCode = http.POST(jsonOutput);
     if (httpCode == 200) {

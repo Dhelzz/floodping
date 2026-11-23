@@ -808,7 +808,7 @@ function updateStationStrip() {
 
     html += `
       <div onclick="selectPost('${pid}')" 
-           class="glass-card cursor-pointer transition-all p-3.5 rounded-2xl border ${isSelected ? 'border-cyan-400/90 bg-cyan-950/40 ring-2 ring-cyan-400/40 shadow-[0_0_24px_rgba(6,182,212,0.25)]' : 'hover:border-white/25'} flex items-center justify-between">
+           class="glass-card cursor-pointer transition-all p-3.5 rounded-2xl border ${isSelected ? 'pos-card-active border-cyan-400/60 ring-1 ring-cyan-400/40' : 'hover:border-white/20'} flex items-center justify-between">
         <div class="flex items-center space-x-3">
           <div class="w-2.5 h-9 rounded-full ${badge.color} ${badge.glow}"></div>
           <div>

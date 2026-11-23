@@ -749,9 +749,9 @@ function switchView(viewName) {
     setTimeout(() => activeView.classList.remove(animClass), 400);
   }
 
-  // Desktop active pill classes
-  const activeDesktopClasses = ['bg-cyan-500/15', 'text-cyan-400', 'border-cyan-500/30', 'shadow-sm'];
-  const inactiveDesktopClasses = ['text-slate-400', 'border-transparent'];
+  // Desktop active pill classes: rely entirely on sliding pill for glow & backdrop, text becomes crisp white
+  const activeDesktopClasses = ['text-white', 'font-bold'];
+  const inactiveDesktopClasses = ['text-slate-400', 'font-semibold', 'hover:text-slate-200'];
 
   // Mobile active pill classes
   const activeMobileClasses = ['bg-cyan-500/15', 'text-cyan-400', 'border-cyan-500/30'];
@@ -763,6 +763,11 @@ function switchView(viewName) {
     const isMobile = btn.closest('nav.md\\:hidden') !== null;
     const activeClasses = isMobile ? activeMobileClasses : activeDesktopClasses;
     const inactiveClasses = isMobile ? inactiveMobileClasses : inactiveDesktopClasses;
+
+    // Remove any leftover legacy desktop static background classes
+    if (!isMobile) {
+      btn.classList.remove('bg-cyan-500/15', 'border-cyan-500/30', 'shadow-sm');
+    }
 
     if (target === viewName) {
       inactiveClasses.forEach(c => btn.classList.remove(c));
@@ -777,6 +782,20 @@ function switchView(viewName) {
   if (activeDesktopBtn) {
     updateNavSlidingPill(activeDesktopBtn);
   }
+
+  // Fluid spring cascade reveal for cards in newly switched view
+  setTimeout(() => {
+    const viewEl = document.getElementById(`view-${viewName}`);
+    if (viewEl) {
+      const cards = viewEl.querySelectorAll('.reveal-on-scroll');
+      cards.forEach((c, idx) => {
+        c.style.setProperty('--stagger-index', Math.min(idx, 7));
+        c.classList.remove('is-revealed');
+        void c.offsetWidth;
+        c.classList.add('is-revealed');
+      });
+    }
+  }, 60);
 
   if (viewName === 'dashboard') {
     updateKpiBar();
@@ -2063,6 +2082,7 @@ function connectWebSocket() {
   state.ws.onopen = () => {
     console.log('[WS] Connected to FloodPing WebSocket');
     updateWebSocketStatus(true);
+    dismissPreloader();
   };
 
   state.ws.onmessage = (event) => {
@@ -2088,6 +2108,7 @@ function connectWebSocket() {
 
 function handleWebSocketMessage(msg) {
   if (msg.type === 'INITIAL_STATE') {
+    dismissPreloader();
     state.posts = msg.posts || {};
     state.telemetry = msg.latest_telemetry || {};
     state.thresholds = msg.thresholds || state.thresholds;
@@ -3570,11 +3591,17 @@ function updatePushSubscriptionUI(isSubscribed, label) {
     drawerPushBtnText.textContent = isSubscribed ? 'Perbarui Izin Notifikasi' : 'Aktifkan Notifikasi';
   }
 
-  // Header Bell Icon sync (SAFE FOR SVG: uses setAttribute instead of .className)
+  // Header Bell Icon & Dot sync (SAFE FOR SVG: uses setAttribute instead of .className)
   const headerBell = document.getElementById('header-bell-icon');
   const headerBellText = document.getElementById('header-bell-text');
+  const headerBellDot = document.getElementById('header-bell-dot');
   if (headerBell) {
-    headerBell.setAttribute('class', isSubscribed ? 'w-4 h-4 text-emerald-400' : 'w-4 h-4 text-slate-400');
+    headerBell.setAttribute('class', isSubscribed ? 'w-4 h-4 text-emerald-400 stroke-[1.75]' : 'w-4 h-4 text-slate-400 stroke-[1.75]');
+  }
+  if (headerBellDot) {
+    headerBellDot.className = isSubscribed
+      ? 'absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.9)]'
+      : 'absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-slate-500';
   }
   if (headerBellText) {
     headerBellText.textContent = isSubscribed ? 'Notif Aktif' : 'Notifikasi';
@@ -3866,26 +3893,48 @@ function initScrollProgressBar() {
   updateBar();
 }
 
-// 3D Rim-Lit Floating Glass Spheres Parallax (Smooth translate3d via requestAnimationFrame)
-function initSpheresParallax() {
-  if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  const s1 = document.getElementById('glass-sphere-1');
-  const s2 = document.getElementById('glass-sphere-2');
-  const s3 = document.getElementById('glass-sphere-3');
-  if (!s1 && !s2 && !s3) return;
+// Liquid Glass Boot Preloader Dismiss Controller
+function dismissPreloader() {
+  const preloader = document.getElementById('app-preloader');
+  if (!preloader || preloader.dataset.dismissed) return;
+  preloader.dataset.dismissed = 'true';
+  const statusText = document.getElementById('preloader-status-text');
+  if (statusText) {
+    statusText.innerHTML = '<span class="text-emerald-400 font-bold">✓ Telemetri Terhubung</span>';
+  }
+  setTimeout(() => {
+    preloader.classList.add('preloader-hidden');
+    setTimeout(() => {
+      if (preloader.parentNode) {
+        preloader.parentNode.removeChild(preloader);
+      }
+    }, 650);
+  }, 280);
+}
 
-  let ticking = false;
-  window.addEventListener('scroll', () => {
-    if (!ticking) {
-      window.requestAnimationFrame(() => {
-        const sy = window.scrollY || window.pageYOffset || 0;
-        if (s1) s1.style.transform = `translate3d(0, ${(sy * 0.12).toFixed(1)}px, 0)`;
-        if (s2) s2.style.transform = `translate3d(0, ${(sy * -0.09).toFixed(1)}px, 0)`;
-        if (s3) s3.style.transform = `translate3d(0, ${(sy * 0.06).toFixed(1)}px, 0)`;
-        ticking = false;
-      });
-      ticking = true;
+// Liquid Water Ripple Effect on Click (Apple Liquid Glass Water Aesthetics)
+function initWaterRippleEffect() {
+  document.addEventListener('click', (e) => {
+    const target = e.target.closest('.glass-card, button, .pos-card-clickable, .tactile-btn');
+    if (!target) return;
+
+    const rect = target.getBoundingClientRect();
+    const ripple = document.createElement('span');
+    ripple.className = 'water-ripple';
+    const size = Math.max(rect.width, rect.height);
+    ripple.style.width = ripple.style.height = `${size}px`;
+    ripple.style.left = `${e.clientX - rect.left - size / 2}px`;
+    ripple.style.top = `${e.clientY - rect.top - size / 2}px`;
+
+    const prevPos = window.getComputedStyle(target).position;
+    if (prevPos === 'static') {
+      target.style.position = 'relative';
     }
+
+    target.appendChild(ripple);
+    setTimeout(() => {
+      ripple.remove();
+    }, 650);
   }, { passive: true });
 }
 
@@ -3958,10 +4007,13 @@ window.addEventListener('DOMContentLoaded', () => {
   // Explicitly activate dashboard active pill styling on load
   switchView('dashboard');
 
-  // Initialize Reading Progress, Parallax & Scroll Reveal
+  // Initialize Reading Progress, Ripple Effect & Scroll Reveal
   initScrollProgressBar();
-  initSpheresParallax();
+  initWaterRippleEffect();
   initScrollReveal();
+
+  // Safety fallback for Preloader dismissal
+  setTimeout(dismissPreloader, 850);
 
   // Initialize Quick Command Palette
   initCommandPaletteListeners();

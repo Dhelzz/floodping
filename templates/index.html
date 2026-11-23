@@ -8,6 +8,7 @@
   <!-- PWA Metadata -->
   <link rel="manifest" href="/static/manifest.json">
   <meta name="theme-color" content="#03050a">
+  <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
@@ -215,6 +216,13 @@
     }
     .leaflet-top, .leaflet-bottom {
       z-index: 15 !important;
+    }
+    /* Dark Radar Filter on Map Tiles (Leaves markers & popups untouched) */
+    #station-map:not(.mode-satellite) .leaflet-tile-pane {
+      filter: invert(100%) hue-rotate(190deg) brightness(88%) contrast(95%) saturate(75%);
+    }
+    #station-map.mode-satellite .leaflet-tile-pane {
+      filter: none !important;
     }
     .leaflet-popup-content-wrapper {
       background: rgba(8, 14, 26, 0.95) !important;
@@ -778,6 +786,12 @@
               <span class="text-base font-bold text-slate-400">%</span>
             </div>
             <div id="metric-rain-status" class="mt-1 text-xs font-semibold text-slate-300">Tidak Ada Hujan</div>
+            <!-- Mini Visual Progress Bar for Rain (0-100% Sky/Cyan) -->
+            <div class="mt-3 space-y-1">
+              <div class="w-full bg-slate-900/80 rounded-full h-1.5 overflow-hidden border border-white/5">
+                <div id="metric-rain-bar" class="h-full bg-gradient-to-r from-sky-500 to-cyan-400 rounded-full transition-all duration-500 shadow-[0_0_8px_rgba(14,165,233,0.5)]" style="width: 0%;"></div>
+              </div>
+            </div>
           </div>
           <div class="pt-3 border-t border-white/10 text-[11px] text-slate-400 flex items-center justify-between">
             <span>Validasi Tetesan:</span>
@@ -832,12 +846,24 @@
               <p class="text-[11px] text-slate-400">Wilayah Pamulang Barat &amp; Sekitarnya — Universitas Pamulang (UNPAM)</p>
             </div>
           </div>
-          <div class="flex items-center space-x-2 text-xs">
+          <div class="flex items-center flex-wrap gap-2 text-xs">
+            <!-- Map Style Toggle: Radar Gelap vs Satelit -->
+            <div class="flex items-center bg-slate-950/80 p-0.5 rounded-lg border border-white/10 text-[11px] font-semibold">
+              <button id="map-btn-radar" type="button" onclick="setMapLayer('radar')" class="px-2.5 py-1 rounded-md bg-cyan-500/20 text-cyan-400 border border-cyan-500/30 transition-all flex items-center space-x-1 focus:outline-none">
+                <i data-lucide="radar" class="w-3 h-3"></i>
+                <span>Radar Gelap</span>
+              </button>
+              <button id="map-btn-sat" type="button" onclick="setMapLayer('satellite')" class="px-2.5 py-1 rounded-md text-slate-400 hover:text-slate-200 transition-all flex items-center space-x-1 focus:outline-none">
+                <i data-lucide="globe" class="w-3 h-3"></i>
+                <span>Satelit</span>
+              </button>
+            </div>
+
             <button type="button" onclick="resetMapBounds()" class="px-2.5 py-1 rounded-lg bg-slate-900/80 hover:bg-slate-800 text-[11px] font-semibold text-slate-300 border border-white/10 transition-all flex items-center space-x-1 focus:outline-none">
               <i data-lucide="crosshair" class="w-3.5 h-3.5 text-cyan-400"></i>
-              <span>Fokus Semua Pos</span>
+              <span>Fokus Pos</span>
             </button>
-            <span id="map-posts-counter" class="text-[11px] font-mono text-cyan-400 font-bold px-2 py-0.5 rounded-md bg-cyan-950/40 border border-cyan-500/20">3 Pos Terdaftar</span>
+            <span id="map-posts-counter" class="text-[11px] font-mono text-cyan-400 font-bold px-2 py-0.5 rounded-md bg-cyan-950/40 border border-cyan-500/20 whitespace-nowrap">3 Pos Terdaftar</span>
           </div>
         </div>
 
@@ -963,7 +989,7 @@
         </button>
       </div>
 
-      <div id="posts-list-cards" class="grid grid-cols-1 gap-4">
+      <div id="posts-list-cards" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         <!-- Rendered dynamically by app.js -->
       </div>
     </div>

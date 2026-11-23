@@ -904,6 +904,7 @@ function updateDashboardHero() {
   const elUltrasonicBadge = document.getElementById('metric-ultrasonic-badge');
   const elRain = document.getElementById('metric-rain-percent');
   const elRainStatus = document.getElementById('metric-rain-status');
+  const elRainBar = document.getElementById('metric-rain-bar');
   const elTemp = document.getElementById('metric-temperature');
   const elHum = document.getElementById('metric-humidity');
   const elUpdated = document.getElementById('metric-last-updated');
@@ -948,6 +949,7 @@ function updateDashboardHero() {
     }
     if (elRain) elRain.textContent = "0";
     if (elRainStatus) elRainStatus.textContent = 'Sensor Terputus (Standby)';
+    if (elRainBar) elRainBar.style.width = '0%';
     const elRainValid = document.getElementById('metric-rain-valid');
     if (elRainValid) {
       elRainValid.className = 'text-slate-500 font-medium flex items-center space-x-1';
@@ -976,6 +978,7 @@ function updateDashboardHero() {
 
     const rainPct = tData.hujan_persen !== undefined ? tData.hujan_persen : 0.0;
     if (elRain) elRain.textContent = rainPct.toFixed(0);
+    if (elRainBar) elRainBar.style.width = `${Math.min(100, Math.max(0, rainPct)).toFixed(0)}%`;
     if (elRainStatus) {
       if (rainPct > 70) elRainStatus.textContent = 'Hujan Deras';
       else if (rainPct > 35) elRainStatus.textContent = 'Hujan Sedang';
@@ -1022,7 +1025,9 @@ function updateRadialWaterGauge(waterLevel, d0, status, hasActiveData) {
 
   // Arc circumference: 2 * PI * 48 = 301.6
   const circumference = 301.6;
-  const offset = circumference - (pct / 100) * circumference;
+  // Subtle minimum glow arc (2.5%) when active data is present so gauge looks alive even at low levels (e.g. 0.2cm)
+  const visualPct = hasActiveData ? Math.min(100, Math.max(2.5, pct)) : 0;
+  const offset = circumference - (visualPct / 100) * circumference;
   arcEl.style.strokeDashoffset = offset.toFixed(1);
 
   pctEl.textContent = `${pct.toFixed(0)}%`;
@@ -1152,9 +1157,53 @@ function updateContextualInsight(pInfo, tData, hasActiveData, status, d0, batas_
 }
 
 // -------------------------------------------------------------
-// INTERACTIVE DARK RADAR MAP (LEAFLET + CARTODB DARK MATTER)
+// INTERACTIVE RADAR & SATELLITE MAP (LEAFLET + ZERO-KEY TILES)
 // -------------------------------------------------------------
 window.stationMarkers = {};
+window.mapLayers = {
+  radar: null,
+  satellite: null
+};
+window.currentMapLayerType = 'radar';
+
+function setMapLayer(layerType) {
+  if (!window.floodMap) return;
+  const mapContainer = document.getElementById('station-map');
+  const btnRadar = document.getElementById('map-btn-radar');
+  const btnSat = document.getElementById('map-btn-sat');
+
+  if (layerType === 'satellite') {
+    window.currentMapLayerType = 'satellite';
+    if (mapContainer) mapContainer.classList.add('mode-satellite');
+    if (window.mapLayers.radar && window.floodMap.hasLayer(window.mapLayers.radar)) {
+      window.floodMap.removeLayer(window.mapLayers.radar);
+    }
+    if (window.mapLayers.satellite && !window.floodMap.hasLayer(window.mapLayers.satellite)) {
+      window.mapLayers.satellite.addTo(window.floodMap);
+    }
+    if (btnSat) {
+      btnSat.className = 'px-2.5 py-1 rounded-md bg-cyan-500/20 text-cyan-400 border border-cyan-500/30 transition-all flex items-center space-x-1 focus:outline-none';
+    }
+    if (btnRadar) {
+      btnRadar.className = 'px-2.5 py-1 rounded-md text-slate-400 hover:text-slate-200 transition-all flex items-center space-x-1 focus:outline-none';
+    }
+  } else {
+    window.currentMapLayerType = 'radar';
+    if (mapContainer) mapContainer.classList.remove('mode-satellite');
+    if (window.mapLayers.satellite && window.floodMap.hasLayer(window.mapLayers.satellite)) {
+      window.floodMap.removeLayer(window.mapLayers.satellite);
+    }
+    if (window.mapLayers.radar && !window.floodMap.hasLayer(window.mapLayers.radar)) {
+      window.mapLayers.radar.addTo(window.floodMap);
+    }
+    if (btnRadar) {
+      btnRadar.className = 'px-2.5 py-1 rounded-md bg-cyan-500/20 text-cyan-400 border border-cyan-500/30 transition-all flex items-center space-x-1 focus:outline-none';
+    }
+    if (btnSat) {
+      btnSat.className = 'px-2.5 py-1 rounded-md text-slate-400 hover:text-slate-200 transition-all flex items-center space-x-1 focus:outline-none';
+    }
+  }
+}
 
 function initOrUpdateStationMap() {
   const mapContainer = document.getElementById('station-map');
@@ -1168,11 +1217,26 @@ function initOrUpdateStationMap() {
       scrollWheelZoom: false
     }).setView([-6.3465, 106.728], 13);
 
-    L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+    // 100% Free Standard OpenStreetMap (Dark Radar filtered via CSS on tile-pane)
+    window.mapLayers.radar = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
       maxZoom: 19,
-      subdomains: 'abcd',
-      attribution: '&copy; <a href="https://carto.com/">CARTO</a> &copy; OpenStreetMap'
-    }).addTo(window.floodMap);
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>'
+    });
+
+    // Esri World Imagery (Real Satellite view without filter)
+    window.mapLayers.satellite = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+      maxZoom: 19,
+      attribution: 'Tiles &copy; Esri &mdash; Source: Esri, i-cubed, USDA, USGS'
+    });
+
+    // Default layer: Radar Gelap
+    if (window.currentMapLayerType === 'satellite') {
+      window.mapLayers.satellite.addTo(window.floodMap);
+      mapContainer.classList.add('mode-satellite');
+    } else {
+      window.mapLayers.radar.addTo(window.floodMap);
+      mapContainer.classList.remove('mode-satellite');
+    }
 
     setTimeout(() => {
       if (window.floodMap) window.floodMap.invalidateSize();
@@ -1994,52 +2058,91 @@ async function renderPostsList() {
       const t = p.telemetry || {};
 
       html += `
-        <div class="glass-card p-5 rounded-2xl space-y-4">
-          <div class="flex items-start justify-between">
-            <div class="space-y-1">
-              <div class="flex flex-wrap items-center gap-2">
-                <span class="font-extrabold text-lg text-slate-100">${p.device_id}</span>
+        <div class="glass-card p-4 sm:p-5 rounded-2xl flex flex-col justify-between space-y-3.5 hover:border-cyan-500/30 transition-all duration-300 group">
+          <!-- Card Header -->
+          <div class="space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center space-x-1.5 flex-wrap gap-y-1">
+                <span class="font-black text-base sm:text-lg font-mono text-white">${p.device_id}</span>
                 ${isRealOnline 
-                  ? '<span class="text-xs px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 font-bold border border-emerald-500/30 flex items-center space-x-1.5"><span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span><span>ONLINE</span></span>'
-                  : '<span class="text-xs px-2.5 py-0.5 rounded-full bg-rose-500/15 text-rose-300 font-bold border border-rose-500/30 flex items-center space-x-1.5"><span class="w-1.5 h-1.5 rounded-full bg-rose-400"></span><span>TERPUTUS</span></span>'}
-                ${isOverride ? '<span class="text-xs px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 font-bold border border-amber-500/30 flex items-center space-x-1"><i data-lucide="flask-conical" class="w-3 h-3 stroke-[2]"></i><span>UJI SIMULASI</span></span>' : ''}
+                  ? '<span class="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 font-bold border border-emerald-500/30 flex items-center space-x-1"><span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span><span>ONLINE</span></span>'
+                  : '<span class="text-[10px] px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-300 font-bold border border-rose-500/30 flex items-center space-x-1"><span class="w-1.5 h-1.5 rounded-full bg-rose-400"></span><span>TERPUTUS</span></span>'}
+                ${isOverride ? '<span class="text-[10px] px-1.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 font-bold border border-amber-500/30 flex items-center space-x-1"><i data-lucide="flask-conical" class="w-3 h-3 stroke-[2]"></i><span>SIMULASI</span></span>' : ''}
               </div>
-              <h3 class="font-bold text-slate-200">${p.name}</h3>
-              <p class="text-xs text-slate-400">Koordinat: ${p.lat}, ${p.lon} • Batas Ketinggian Sensor (d0): ${p.d0} cm</p>
+              <span class="inline-flex items-center space-x-1 text-[11px] font-black px-2.5 py-0.5 rounded-full ${badge.badgeBg} border ${badge.glow} shrink-0">
+                <i data-lucide="${badge.icon}" class="w-3 h-3 stroke-[2]"></i>
+                <span>${badge.text}</span>
+              </span>
             </div>
-            <span class="inline-flex items-center space-x-1.5 text-xs font-black px-3 py-1 rounded-full ${badge.badgeBg} border ${badge.glow}">
-              <i data-lucide="${badge.icon}" class="w-3.5 h-3.5 stroke-[2]"></i>
-              <span>${badge.text}</span>
-            </span>
-          </div>
 
-          <!-- Sensor Snapshot -->
-          <div class="grid grid-cols-4 gap-2 text-center p-3 rounded-xl bg-slate-950/70 border border-white/5">
             <div>
-              <div class="text-[10px] text-slate-400 font-medium">TINGGI AIR</div>
-              <div class="text-base font-extrabold font-mono text-cyan-400 tabular-nums">${t.tinggi_air !== undefined ? t.tinggi_air.toFixed(1) : '--'} <span class="text-xs font-sans font-normal text-slate-400">cm</span></div>
-            </div>
-            <div>
-              <div class="text-[10px] text-slate-400 font-medium">HUJAN</div>
-              <div class="text-base font-extrabold font-mono text-blue-400 tabular-nums">${t.hujan_persen !== undefined ? t.hujan_persen.toFixed(0) : '--'}%</div>
-            </div>
-            <div>
-              <div class="text-[10px] text-slate-400 font-medium">SUHU</div>
-              <div class="text-base font-extrabold font-mono text-slate-200 tabular-nums">${t.suhu !== undefined ? t.suhu.toFixed(1) : '--'}°C</div>
-            </div>
-            <div>
-              <div class="text-[10px] text-slate-400 font-medium">LEMBAP</div>
-              <div class="text-base font-extrabold font-mono text-slate-200 tabular-nums">${t.kelembapan !== undefined ? t.kelembapan.toFixed(0) : '--'}%</div>
+              <h3 class="font-bold text-sm sm:text-base text-slate-100 line-clamp-1 group-hover:text-cyan-300 transition-colors">${p.name}</h3>
+              <p class="text-[11px] text-slate-400 flex items-center space-x-1 mt-0.5">
+                <i data-lucide="map-pin" class="w-3 h-3 text-slate-500 shrink-0"></i>
+                <span class="truncate">${p.lat}, ${p.lon} • d0: ${p.d0} cm</span>
+              </p>
             </div>
           </div>
 
-          <!-- Quick Action Buttons -->
-          <div class="flex items-center justify-between pt-2 border-t border-white/10">
-            <button onclick="selectPost('${p.device_id}'); switchView('dashboard');" class="text-xs font-bold text-cyan-400 hover:text-cyan-300 flex items-center space-x-1.5 transition-all">
-              <span>Buka di Dashboard Utama &rarr;</span>
+          <!-- 2x2 Bento Metric Grid -->
+          <div class="grid grid-cols-2 gap-2 text-left">
+            <!-- Box 1: Tinggi Air -->
+            <div class="p-2.5 rounded-xl bg-slate-950/60 border border-white/5 space-y-1">
+              <div class="flex items-center space-x-1.5 text-[10px] font-bold text-slate-400 uppercase">
+                <i data-lucide="waves" class="w-3 h-3 text-cyan-400"></i>
+                <span>Tinggi Air</span>
+              </div>
+              <div class="flex items-baseline space-x-1">
+                <span class="text-base sm:text-lg font-black font-mono text-cyan-400 tabular-nums">${t.tinggi_air !== undefined ? t.tinggi_air.toFixed(1) : '--'}</span>
+                <span class="text-[10px] font-medium text-slate-400">cm</span>
+              </div>
+            </div>
+
+            <!-- Box 2: Hujan -->
+            <div class="p-2.5 rounded-xl bg-slate-950/60 border border-white/5 space-y-1">
+              <div class="flex items-center space-x-1.5 text-[10px] font-bold text-slate-400 uppercase">
+                <i data-lucide="cloud-rain" class="w-3 h-3 text-sky-400"></i>
+                <span>Hujan</span>
+              </div>
+              <div class="flex items-baseline space-x-1">
+                <span class="text-base sm:text-lg font-black font-mono text-sky-400 tabular-nums">${t.hujan_persen !== undefined ? t.hujan_persen.toFixed(0) : '--'}</span>
+                <span class="text-[10px] font-medium text-slate-400">%</span>
+              </div>
+            </div>
+
+            <!-- Box 3: Suhu -->
+            <div class="p-2.5 rounded-xl bg-slate-950/60 border border-white/5 space-y-1">
+              <div class="flex items-center space-x-1.5 text-[10px] font-bold text-slate-400 uppercase">
+                <i data-lucide="thermometer" class="w-3 h-3 text-amber-400"></i>
+                <span>Suhu</span>
+              </div>
+              <div class="flex items-baseline space-x-1">
+                <span class="text-base sm:text-lg font-black font-mono text-slate-200 tabular-nums">${t.suhu !== undefined ? t.suhu.toFixed(1) : '--'}</span>
+                <span class="text-[10px] font-medium text-slate-400">°C</span>
+              </div>
+            </div>
+
+            <!-- Box 4: Kelembapan -->
+            <div class="p-2.5 rounded-xl bg-slate-950/60 border border-white/5 space-y-1">
+              <div class="flex items-center space-x-1.5 text-[10px] font-bold text-slate-400 uppercase">
+                <i data-lucide="droplets" class="w-3 h-3 text-indigo-400"></i>
+                <span>Lembap</span>
+              </div>
+              <div class="flex items-baseline space-x-1">
+                <span class="text-base sm:text-lg font-black font-mono text-slate-200 tabular-nums">${t.kelembapan !== undefined ? t.kelembapan.toFixed(0) : '--'}</span>
+                <span class="text-[10px] font-medium text-slate-400">%</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Card Footer -->
+          <div class="flex items-center justify-between pt-2.5 border-t border-white/10 text-xs">
+            <button type="button" onclick="selectPost('${p.device_id}'); switchView('dashboard');" class="font-bold text-cyan-400 hover:text-cyan-300 flex items-center space-x-1.5 transition-all focus:outline-none">
+              <span>Buka Dashboard</span>
+              <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
             </button>
-            <div class="text-[11px] text-slate-500">
-              ${p.override ? `<span class="text-amber-400 font-bold">Override: ${p.override}</span>` : 'Mode: Otomatis'}
+            <div class="text-[10px] text-slate-400 font-medium">
+              ${p.override ? `<span class="text-amber-400 font-semibold">Simulasi: ${p.override}</span>` : '<span class="text-slate-500">Otomatis</span>'}
             </div>
           </div>
         </div>

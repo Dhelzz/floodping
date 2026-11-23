@@ -6,7 +6,14 @@ for Pamulang, Tangerang Selatan (lat=-6.3442, lon=106.7372).
 
 import httpx
 import time
+from datetime import datetime, timezone, timedelta
 from typing import Dict, Any, List
+
+# WIB Timezone (UTC+7) Helper
+WIB = timezone(timedelta(hours=7))
+
+def get_wib_now_str() -> str:
+    return datetime.now(WIB).strftime("%Y-%m-%d %H:%M:%S")
 
 # Coordinates: Pamulang, Tangerang Selatan
 DEFAULT_LAT = -6.3442
@@ -113,7 +120,7 @@ async def get_live_weather(lat: float = DEFAULT_LAT, lon: float = DEFAULT_LON) -
                     "condition": desc,
                     "icon": icon,
                     "hourly_forecast": forecast_slots,
-                    "cached_at": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(now)),
+                    "cached_at": get_wib_now_str(),
                     "source": "Open-Meteo API (Live)"
                 }
                 _last_fetch_time = now
@@ -146,7 +153,7 @@ async def get_live_weather(lat: float = DEFAULT_LAT, lon: float = DEFAULT_LON) -
             "condition": "Hujan Ringan (Offline Cache)",
             "icon": "cloud-rain",
             "hourly_forecast": fallback_slots,
-            "cached_at": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(now)),
+            "cached_at": get_wib_now_str(),
             "source": "Local Fallback"
         }
     return _cached_weather

@@ -12,6 +12,7 @@ import math
 import os
 import secrets
 import time
+from datetime import datetime, timezone, timedelta
 from contextlib import asynccontextmanager
 from typing import Dict, Any, List, Optional
 
@@ -34,6 +35,17 @@ logging.basicConfig(
     format="%(asctime)s [%(levelname)s] [%(name)s] %(message)s"
 )
 logger = logging.getLogger("FloodPing.Main")
+
+# WIB Timezone (UTC+7) Helper for Railway Linux Server
+WIB = timezone(timedelta(hours=7))
+
+def get_wib_now() -> datetime:
+    """Return current datetime in WIB (UTC+7)."""
+    return datetime.now(WIB)
+
+def get_wib_now_str() -> str:
+    """Return current WIB timestamp string: YYYY-MM-DD HH:MM:SS."""
+    return datetime.now(WIB).strftime("%Y-%m-%d %H:%M:%S")
 
 # Global App State
 app_config = config_manager.load_config()
@@ -193,7 +205,7 @@ async def process_telemetry_payload(data: Dict[str, Any], source: str = "HTTP") 
 
     data["status"] = status
     data["source"] = source
-    data["timestamp"] = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime())
+    data["timestamp"] = get_wib_now_str()
 
     # Save to SQLite
     row_id = database.save_telemetry(data)

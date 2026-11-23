@@ -5,10 +5,17 @@ Handles persistence of telemetry, alerts, and push notification subscriptions.
 
 import sqlite3
 import os
-from datetime import datetime
+from datetime import datetime, timezone, timedelta
 from typing import List, Dict, Any, Optional
 
 DB_FILE = "floodping.db"
+
+# WIB Timezone (UTC+7) Helper for Railway Linux Server
+WIB = timezone(timedelta(hours=7))
+
+def get_wib_now_str() -> str:
+    """Return current WIB timestamp string: YYYY-MM-DD HH:MM:SS."""
+    return datetime.now(WIB).strftime("%Y-%m-%d %H:%M:%S")
 
 
 def get_db_connection() -> sqlite3.Connection:
@@ -27,7 +34,7 @@ def init_db() -> None:
             CREATE TABLE IF NOT EXISTS telemetry (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 device_id TEXT NOT NULL,
-                timestamp DATETIME DEFAULT CURRENT_TIMESTAMP,
+                timestamp DATETIME DEFAULT (datetime('now', '+7 hours')),
                 suhu REAL,
                 kelembapan REAL,
                 hujan_persen REAL,
@@ -44,7 +51,7 @@ def init_db() -> None:
             CREATE TABLE IF NOT EXISTS alerts (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 device_id TEXT NOT NULL,
-                timestamp DATETIME DEFAULT CURRENT_TIMESTAMP,
+                timestamp DATETIME DEFAULT (datetime('now', '+7 hours')),
                 old_status TEXT,
                 new_status TEXT NOT NULL,
                 message TEXT,
@@ -61,8 +68,8 @@ def init_db() -> None:
                 endpoint TEXT UNIQUE NOT NULL,
                 p256dh TEXT NOT NULL,
                 auth TEXT NOT NULL,
-                created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-                last_active DATETIME DEFAULT CURRENT_TIMESTAMP
+                created_at DATETIME DEFAULT (datetime('now', '+7 hours')),
+                last_active DATETIME DEFAULT (datetime('now', '+7 hours'))
             )
         """)
 
@@ -70,7 +77,7 @@ def init_db() -> None:
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS audit_logs (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
-                timestamp DATETIME DEFAULT (datetime('now', 'localtime')),
+                timestamp DATETIME DEFAULT (datetime('now', '+7 hours')),
                 username TEXT NOT NULL,
                 name TEXT,
                 action TEXT NOT NULL,
@@ -88,10 +95,11 @@ def save_telemetry(data: Dict[str, Any]) -> int:
     """Save incoming telemetry reading and return inserted ID."""
     with get_db_connection() as conn:
         cursor = conn.cursor()
+        ts = data.get("timestamp") or get_wib_now_str()
         cursor.execute("""
             INSERT INTO telemetry (
                 device_id, suhu, kelembapan, hujan_persen, hujan_valid, tinggi_air, d0, status, timestamp
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now', 'localtime'))
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
         """, (
             data.get("device_id", "POS-01"),
             data.get("suhu"),
@@ -100,7 +108,8 @@ def save_telemetry(data: Dict[str, Any]) -> int:
             1 if data.get("hujan_valid", True) else 0,
             data.get("tinggi_air"),
             data.get("d0", 150.0),
-            data.get("status", "AMAN")
+            data.get("status", "AMAN"),
+            ts
         ))
         conn.commit()
         return cursor.lastrowid
@@ -110,11 +119,12 @@ def log_alert(device_id: str, old_status: str, new_status: str, message: str) ->
     """Log an alert or state change event."""
     with get_db_connection() as conn:
         cursor = conn.cursor()
+        ts = get_wib_now_str()
         cursor.execute("""
             INSERT INTO alerts (
                 device_id, old_status, new_status, message, timestamp
-            ) VALUES (?, ?, ?, ?, datetime('now', 'localtime'))
-        """, (device_id, old_status, new_status, message))
+            ) VALUES (?, ?, ?, ?, ?)
+        """, (device_id, old_status, new_status, message, ts))
         conn.commit()
         return cursor.lastrowid
 
@@ -123,18 +133,19 @@ def acknowledge_active_alerts(device_id: Optional[str] = None) -> int:
     """Mark active alerts as acknowledged to silence alarms."""
     with get_db_connection() as conn:
         cursor = conn.cursor()
+        ts = get_wib_now_str()
         if device_id:
             cursor.execute("""
                 UPDATE alerts
-                SET acknowledged = 1, acknowledged_at = datetime('now', 'localtime')
+                SET acknowledged = 1, acknowledged_at = ?
                 WHERE acknowledged = 0 AND device_id = ?
-            """, (device_id,))
+            """, (ts, device_id))
         else:
             cursor.execute("""
                 UPDATE alerts
-                SET acknowledged = 1, acknowledged_at = datetime('now', 'localtime')
+                SET acknowledged = 1, acknowledged_at = ?
                 WHERE acknowledged = 0
-            """)
+            """, (ts,))
         conn.commit()
         return cursor.rowcount
 
@@ -230,14 +241,15 @@ def save_push_subscription(subscription_info: Dict[str, Any]) -> bool:
 
     with get_db_connection() as conn:
         cursor = conn.cursor()
+        ts = get_wib_now_str()
         cursor.execute("""
             INSERT INTO push_subscriptions (endpoint, p256dh, auth, last_active)
-            VALUES (?, ?, ?, datetime('now', 'localtime'))
+            VALUES (?, ?, ?, ?)
             ON CONFLICT(endpoint) DO UPDATE SET
                 p256dh = excluded.p256dh,
                 auth = excluded.auth,
-                last_active = datetime('now', 'localtime')
-        """, (endpoint, p256dh, auth))
+                last_active = ?
+        """, (endpoint, p256dh, auth, ts, ts))
         conn.commit()
     return True
 
@@ -272,10 +284,11 @@ def save_audit_log(username: str, name: str, action: str, detail: str = "", ip: 
     """Save an operator or security audit log entry."""
     with get_db_connection() as conn:
         cursor = conn.cursor()
+        ts = get_wib_now_str()
         cursor.execute("""
-            INSERT INTO audit_logs (username, name, action, detail, ip)
-            VALUES (?, ?, ?, ?, ?)
-        """, (username, name, action, detail, ip))
+            INSERT INTO audit_logs (username, name, action, detail, ip, timestamp)
+            VALUES (?, ?, ?, ?, ?, ?)
+        """, (username, name, action, detail, ip, ts))
         conn.commit()
     return True
 

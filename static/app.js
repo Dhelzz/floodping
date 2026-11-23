@@ -760,6 +760,9 @@ function switchSettingsTab(tabName) {
     updateSimulatorTargetDropdown();
   } else if (tabName === 'general') {
     fetchAuditLogs();
+  } else if (tabName === 'hardware') {
+    updateFirmwareSnippetUI();
+    initWebSerialSupport();
   }
 }
 
@@ -805,7 +808,7 @@ function updateStationStrip() {
 
     html += `
       <div onclick="selectPost('${pid}')" 
-           class="glass-card cursor-pointer transition-all p-3.5 rounded-2xl border ${isSelected ? 'border-cyan-400 bg-sky-950/45 ring-2 ring-cyan-500/40 shadow-lg shadow-cyan-500/10' : 'hover:border-white/20'} flex items-center justify-between">
+           class="glass-card cursor-pointer transition-all p-3.5 rounded-2xl border ${isSelected ? 'border-cyan-400/90 bg-cyan-950/40 ring-2 ring-cyan-400/40 shadow-[0_0_24px_rgba(6,182,212,0.25)]' : 'hover:border-white/25'} flex items-center justify-between">
         <div class="flex items-center space-x-3">
           <div class="w-2.5 h-9 rounded-full ${badge.color} ${badge.glow}"></div>
           <div>
@@ -2288,7 +2291,8 @@ async function fetchSettings() {
     if (elThRain) elThRain.value = cfg.thresholds?.batas_siaga_hujan || 20.0;
     if (elThD0) elThD0.value = cfg.thresholds?.sensor_height_d0 || 150.0;
 
-    loadSerialPorts();
+    updateFirmwareSnippetUI();
+    initWebSerialSupport();
   } catch (e) {
     console.error('[Settings] Error:', e);
   }
@@ -2335,6 +2339,7 @@ async function regenerateApiKey() {
       state.apiKey = res.api_key;
       const el = document.getElementById('setting-api-key');
       if (el) el.value = res.api_key;
+      updateFirmwareSnippetUI();
       showToast('API Key Baru', 'API Key baru berhasil dibuat: ' + res.api_key, 'warning');
     }
   } catch (e) {
@@ -2351,48 +2356,316 @@ function copyApiKey() {
   }
 }
 
-// Serial Ports Loader & Connector
-async function loadSerialPorts() {
-  const select = document.getElementById('setting-serial-port');
-  if (!select) return;
+// ==========================================
+// FIRMWARE SNIPPET & API TESTING
+// ==========================================
 
-  try {
-    const resp = await authFetch('/api/v1/serial/ports');
-    const ports = await resp.json();
-
-    select.innerHTML = '';
-    if (ports.length === 0) {
-      select.innerHTML = '<option value="">Tidak ada port COM terdeteksi</option>';
-      return;
-    }
-
-    ports.forEach(p => {
-      const opt = document.createElement('option');
-      opt.value = p.port;
-      opt.textContent = `${p.port} (${p.description})`;
-      select.appendChild(opt);
-    });
-  } catch (e) {
-    console.error('[Serial] Port list error:', e);
+function updateFirmwareSnippetUI() {
+  const urlEl = document.getElementById('firmware-server-url');
+  const keyEl = document.getElementById('firmware-api-key');
+  if (urlEl) {
+    urlEl.textContent = `${window.location.origin}/api/v1/telemetry`;
+  }
+  if (keyEl) {
+    keyEl.textContent = state.apiKey || window.API_KEY || '{{ api_key }}';
   }
 }
 
-async function connectSerialPort() {
-  const select = document.getElementById('setting-serial-port');
-  const port = select?.value;
-  if (!port) {
-    showToast('Pilih Port', 'Silakan pilih port COM terlebih dahulu.', 'warning');
+function copyFirmwareSnippet() {
+  const block = document.getElementById('firmware-code-block');
+  if (block) {
+    navigator.clipboard.writeText(block.textContent.trim()).then(() => {
+      showToast('Cuplikan Tersalin', 'Kode inisialisasi ESP32 disalin ke clipboard.', 'success');
+    });
+  }
+}
+
+async function testSendTelemetryPacket() {
+  const btn = document.getElementById('btn-test-api-telemetry');
+  const resBox = document.getElementById('test-api-result-box');
+  const apiKey = state.apiKey || window.API_KEY;
+
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = `<span class="animate-spin inline-block mr-1">⏳</span> Menguji...`;
+  }
+
+  const payload = {
+    device_id: "POS-01",
+    suhu: 29.5,
+    kelembapan: 72.0,
+    hujan_persen: 0.0,
+    hujan_valid: true,
+    tinggi_air: 18.5,
+    d0: 150.0,
+    status: "AMAN"
+  };
+
+  const startTime = performance.now();
+  try {
+    const resp = await fetch('/api/v1/telemetry', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-API-Key': apiKey
+      },
+      body: JSON.stringify(payload)
+    });
+    const latency = Math.round(performance.now() - startTime);
+    const data = await resp.json();
+
+    if (resp.ok && data.ok) {
+      showToast('Endpoint API Aktif', `Paket POS-01 diterima (${latency}ms, status: ${data.status || 'AMAN'}).`, 'success');
+      if (resBox) {
+        resBox.classList.remove('hidden');
+        resBox.innerHTML = `
+          <div class="flex items-center justify-between text-emerald-400 font-bold mb-1">
+            <span class="flex items-center space-x-1.5">
+              <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+              <span>HTTP ${resp.status} OK (${latency}ms)</span>
+            </span>
+            <span class="text-[10px] text-slate-400 font-normal">Railway Cloud Telemetry API</span>
+          </div>
+          <div class="text-slate-300 text-[11px] font-mono break-all leading-relaxed">
+            Response: ${JSON.stringify(data)}
+          </div>
+          <div class="text-[10px] text-emerald-400/90 pt-1">
+            Status POS-01 di Dashboard otomatis terbarui menjadi ONLINE.
+          </div>
+        `;
+      }
+    } else {
+      const err = data.detail || resp.statusText || 'Gagal mengirim paket';
+      showToast('API Ditolak', `Server menolak paket: ${err}`, 'danger');
+      if (resBox) {
+        resBox.classList.remove('hidden');
+        resBox.innerHTML = `
+          <div class="text-red-400 font-bold mb-1">HTTP ${resp.status} Error (${latency}ms)</div>
+          <div class="text-slate-300 text-[11px] font-mono">${escapeHtml(err)}</div>
+        `;
+      }
+    }
+  } catch (err) {
+    showToast('Koneksi Gagal', String(err.message || err), 'danger');
+    if (resBox) {
+      resBox.classList.remove('hidden');
+      resBox.innerHTML = `<div class="text-red-400 font-bold">Network Error: ${escapeHtml(String(err.message || err))}</div>`;
+    }
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = `<i data-lucide="send" class="w-3.5 h-3.5 stroke-[2]"></i><span>Tes Endpoint API POS-01</span>`;
+      lucide.createIcons({ root: btn });
+    }
+  }
+}
+
+// ==========================================
+// WEB SERIAL API BRIDGE & LIVE SERIAL MONITOR
+// ==========================================
+
+let webSerialPort = null;
+let webSerialReader = null;
+let webSerialReadableClosed = null;
+let webSerialKeepReading = false;
+let webSerialBuffer = '';
+
+function initWebSerialSupport() {
+  const note = document.getElementById('serial-unsupported-note');
+  const btnConnect = document.getElementById('btn-serial-connect');
+  if (!('serial' in navigator)) {
+    if (note) note.classList.remove('hidden');
+    if (btnConnect) {
+      btnConnect.disabled = true;
+      btnConnect.classList.add('opacity-50', 'cursor-not-allowed');
+    }
+  } else {
+    if (note) note.classList.add('hidden');
+    if (btnConnect) {
+      btnConnect.disabled = false;
+      btnConnect.classList.remove('opacity-50', 'cursor-not-allowed');
+    }
+  }
+}
+
+function updateSerialBridgeUI(connected) {
+  const dot = document.getElementById('serial-status-dot');
+  const text = document.getElementById('serial-status-text');
+  const badge = document.getElementById('serial-bridge-status');
+  const btnConn = document.getElementById('btn-serial-connect');
+  const btnDisconn = document.getElementById('btn-serial-disconnect');
+
+  if (connected) {
+    if (dot) dot.className = 'w-2 h-2 rounded-full bg-emerald-400 animate-pulse';
+    if (text) text.textContent = 'TERHUBUNG (115200 Baud)';
+    if (badge) badge.className = 'px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 flex items-center space-x-1.5';
+    if (btnConn) btnConn.disabled = true;
+    if (btnDisconn) btnDisconn.disabled = false;
+  } else {
+    if (dot) dot.className = 'w-2 h-2 rounded-full bg-slate-500';
+    if (text) text.textContent = 'TERPUTUS';
+    if (badge) badge.className = 'px-2.5 py-1 rounded-full text-[11px] font-bold bg-slate-800 text-slate-400 border border-white/10 flex items-center space-x-1.5';
+    if (btnConn) btnConn.disabled = false;
+    if (btnDisconn) btnDisconn.disabled = true;
+  }
+}
+
+function appendSerialLog(msg, type = 'raw') {
+  const terminal = document.getElementById('serial-terminal-output');
+  if (!terminal) return;
+
+  const now = new Date();
+  const timeStr = now.toTimeString().split(' ')[0];
+
+  let formatted = '';
+  if (type === 'success') {
+    formatted = `\n[${timeStr}] ✔ ${msg}`;
+  } else if (type === 'error') {
+    formatted = `\n[${timeStr}] ✖ ${msg}`;
+  } else if (type === 'info') {
+    formatted = `\n[${timeStr}] ℹ ${msg}`;
+  } else {
+    formatted = msg;
+  }
+
+  terminal.textContent += formatted;
+
+  // Max 500 lines to prevent memory bloat
+  const lines = terminal.textContent.split('\n');
+  if (lines.length > 500) {
+    terminal.textContent = lines.slice(-400).join('\n');
+  }
+
+  terminal.scrollTop = terminal.scrollHeight;
+}
+
+function clearSerialMonitor() {
+  const terminal = document.getElementById('serial-terminal-output');
+  if (terminal) {
+    terminal.textContent = '[Sistem] Live Serial Monitor dibersihkan.\n';
+  }
+}
+
+async function connectWebSerial() {
+  if (!('serial' in navigator)) {
+    showToast('Tidak Didukung', 'Web Serial API membutuhkan browser Chrome atau Edge di Desktop/Laptop.', 'warning');
     return;
   }
 
   try {
-    const resp = await authFetch(`/api/v1/serial/connect?port=${port}&baudrate=115200`, { method: 'POST' });
-    const res = await resp.json();
-    if (res.ok) {
-      showToast('Serial Terhubung', `USB Serial terhubung pada ${port} (115200 Baud).`, 'success');
+    webSerialPort = await navigator.serial.requestPort();
+    await webSerialPort.open({ baudRate: 115200 });
+
+    webSerialKeepReading = true;
+    updateSerialBridgeUI(true);
+    appendSerialLog('=== ESP32 USB Terhubung via Web Serial (115200 Baud) ===\n', 'info');
+    showToast('USB Terhubung', 'ESP32 berhasil terhubung. Data serial otomatis diteruskan ke server.', 'success');
+
+    readWebSerialLoop();
+  } catch (err) {
+    console.error('[WebSerial] Connection failed:', err);
+    if (err.name !== 'NotFoundError') {
+      showToast('Koneksi USB Gagal', String(err.message || err), 'danger');
+      appendSerialLog(`[Koneksi Gagal: ${err.message || err}]\n`, 'error');
     }
-  } catch (e) {
-    showToast('Serial Gagal', 'Gagal menghubungkan port serial: ' + e, 'danger');
+    updateSerialBridgeUI(false);
+  }
+}
+
+async function disconnectWebSerial() {
+  webSerialKeepReading = false;
+  if (webSerialReader) {
+    try {
+      await webSerialReader.cancel();
+    } catch (e) {}
+  }
+  if (webSerialReadableClosed) {
+    try {
+      await webSerialReadableClosed;
+    } catch (e) {}
+  }
+  if (webSerialPort) {
+    try {
+      await webSerialPort.close();
+    } catch (e) {}
+    webSerialPort = null;
+  }
+  updateSerialBridgeUI(false);
+  appendSerialLog('\n=== Port USB ESP32 Diputuskan ===\n', 'info');
+  showToast('USB Diputuskan', 'Koneksi serial ke ESP32 telah diputus.', 'info');
+}
+
+async function readWebSerialLoop() {
+  const textDecoder = new TextDecoderStream();
+  webSerialReadableClosed = webSerialPort.readable.pipeTo(textDecoder.writable);
+  webSerialReader = textDecoder.readable.getReader();
+
+  try {
+    while (webSerialKeepReading) {
+      const { value, done } = await webSerialReader.read();
+      if (done) break;
+      if (value) {
+        processIncomingSerialChunk(value);
+      }
+    }
+  } catch (err) {
+    if (webSerialKeepReading) {
+      console.warn('[WebSerial] Read loop error:', err);
+      appendSerialLog(`\n[Serial Error: ${err.message || err}]\n`, 'error');
+    }
+  } finally {
+    try {
+      webSerialReader.releaseLock();
+    } catch (e) {}
+  }
+}
+
+function processIncomingSerialChunk(chunk) {
+  webSerialBuffer += chunk;
+  const lines = webSerialBuffer.split(/\r?\n/);
+  // Keep the last partial line in the buffer
+  webSerialBuffer = lines.pop() || '';
+
+  lines.forEach(line => {
+    const trimmed = line.trim();
+    if (!trimmed) return;
+
+    appendSerialLog(trimmed + '\n');
+
+    // Auto-detect JSON telemetry packet containing "device_id"
+    if (trimmed.includes('device_id')) {
+      const match = trimmed.match(/\{.*"device_id".*\}/);
+      if (match) {
+        try {
+          const telemetryObj = JSON.parse(match[0]);
+          forwardSerialTelemetryToServer(telemetryObj);
+        } catch (parseErr) {
+          console.debug('[WebSerial] Partial JSON ignored:', trimmed);
+        }
+      }
+    }
+  });
+}
+
+async function forwardSerialTelemetryToServer(telemetryObj) {
+  try {
+    const apiKey = state.apiKey || window.API_KEY;
+    const resp = await fetch('/api/v1/telemetry', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-API-Key': apiKey
+      },
+      body: JSON.stringify(telemetryObj)
+    });
+    const res = await resp.json();
+    if (resp.ok && res.ok) {
+      appendSerialLog(`[Bridge Cloud] Diteruskan ke Railway -> ${telemetryObj.device_id || 'POS-01'} ONLINE (${res.status || 'OK'})\n`, 'success');
+    } else {
+      appendSerialLog(`[Bridge Cloud] Ditolak server: ${res.detail || resp.statusText}\n`, 'error');
+    }
+  } catch (netErr) {
+    appendSerialLog(`[Bridge Cloud] Network error: ${netErr.message}\n`, 'error');
   }
 }
 
@@ -2689,6 +2962,10 @@ window.addEventListener('DOMContentLoaded', () => {
 
   // Explicitly activate dashboard active pill styling on load
   switchView('dashboard');
+
+  // Initialize dynamic firmware snippet URL & Web Serial support check
+  updateFirmwareSnippetUI();
+  initWebSerialSupport();
 
   // Check URL param ?alarm=1
   if (window.location.search.includes('alarm=1')) {

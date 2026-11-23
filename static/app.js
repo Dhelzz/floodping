@@ -2440,6 +2440,18 @@ async function initServiceWorkerAndPush() {
       state.isPushSubscribed = true;
       state.pushSubscription = subscription;
       updatePushSubscriptionUI(true, 'Aktif Terdaftar');
+
+      // Auto-sync existing subscription to server (ensures Railway database is re-populated after redeploy)
+      try {
+        await fetch('/api/v1/subscribe', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(subscription.toJSON())
+        });
+        console.log('[PWA] Existing push subscription auto-synced to server.');
+      } catch (syncErr) {
+        console.warn('[PWA] Failed to auto-sync existing subscription to server:', syncErr);
+      }
     } else {
       state.isPushSubscribed = false;
       updatePushSubscriptionUI(false, 'Belum Berlangganan');
@@ -2484,7 +2496,7 @@ async function subscribePushNotification() {
     return;
   }
 
-  // 2. Perform Service Worker Subscription with VAPID Key
+  // 2. Perform Service Worker Subscription with VAPID Key (auto-renew if key changed)
   try {
     const registration = await navigator.serviceWorker.ready;
     let vapidKey = state.vapidPublicKey;
@@ -2497,10 +2509,35 @@ async function subscribePushNotification() {
     }
 
     const convertedVapidKey = urlBase64ToUint8Array(vapidKey);
-    const subscription = await registration.pushManager.subscribe({
-      userVisibleOnly: true,
-      applicationServerKey: convertedVapidKey
-    });
+    let subscription = null;
+    const existingSub = await registration.pushManager.getSubscription();
+
+    if (existingSub) {
+      try {
+        // Try subscribing with current VAPID key
+        subscription = await registration.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: convertedVapidKey
+        });
+      } catch (keyMismatchErr) {
+        console.warn('[Push] Existing subscription key mismatch or error, unsubscribing first...', keyMismatchErr);
+        try {
+          await existingSub.unsubscribe();
+        } catch (unsubErr) {
+          console.warn('[Push] Unsubscribe old sub error:', unsubErr);
+        }
+        // Resubscribe cleanly with latest VAPID key
+        subscription = await registration.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: convertedVapidKey
+        });
+      }
+    } else {
+      subscription = await registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: convertedVapidKey
+      });
+    }
 
     const resp = await fetch('/api/v1/subscribe', {
       method: 'POST',
@@ -2530,15 +2567,73 @@ async function subscribePushNotification() {
 
 async function sendTestPush() {
   try {
+    // 1. Check whether active subscription exists; if yes sync to server, if not trigger subscription
+    if ('serviceWorker' in navigator && 'PushManager' in window) {
+      const reg = await navigator.serviceWorker.ready;
+      let sub = await reg.pushManager.getSubscription();
+      if (!sub) {
+        showToast('Mendaftarkan Perangkat', 'Meminta izin & mendaftarkan push browser...', 'info');
+        await subscribePushNotification();
+        sub = await reg.pushManager.getSubscription();
+      } else {
+        // Auto-sync existing subscription to server before triggering test push
+        try {
+          await fetch('/api/v1/subscribe', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(sub.toJSON())
+          });
+        } catch (syncErr) {
+          console.warn('[Push] Auto-sync before test-push error:', syncErr);
+        }
+      }
+    }
+
+    // 2. Trigger test-push on backend
     const resp = await authFetch('/api/v1/test-push', { method: 'POST' });
     const res = await resp.json();
-    if (res.ok) {
-      showToast('Uji Push Terkirim', res.message, 'success');
+
+    if (resp.ok && res.ok) {
+      showToast('Uji Push Terkirim', res.message || `Notifikasi berhasil dikirim (${res.sent_count || 1} perangkat).`, 'success');
     } else {
-      showToast('Uji Push Gagal', res.detail || 'Gagal mengirim push.', 'danger');
+      const errMsg = res.detail || res.message || 'Gagal mengirim push dari server.';
+      showToast('Uji Push Gagal', errMsg, 'warning', 6000);
+
+      // Fallback: show local notification via Service Worker if permission granted
+      if ('Notification' in window && Notification.permission === 'granted' && 'serviceWorker' in navigator) {
+        try {
+          const reg = await navigator.serviceWorker.ready;
+          await reg.showNotification('Uji Push (Fallback Lokal)', {
+            body: 'Server push: ' + errMsg + '. Notifikasi ditampilkan via Service Worker.',
+            icon: '/static/favicon.svg',
+            badge: '/static/favicon.svg',
+            tag: 'test-push-fallback',
+            vibrate: [200, 100, 200]
+          });
+        } catch (swErr) {
+          console.warn('[Push] Local notification fallback error:', swErr);
+        }
+      }
     }
   } catch (e) {
-    showToast('Uji Push Gagal', 'Gagal mengirim test push: ' + e, 'danger');
+    console.error('[Push] Test push error:', e);
+    showToast('Uji Push Gagal', 'Gagal mengirim test push: ' + (e.message || e), 'danger');
+
+    // Fallback: show local notification via Service Worker if permission granted
+    if ('Notification' in window && Notification.permission === 'granted' && 'serviceWorker' in navigator) {
+      try {
+        const reg = await navigator.serviceWorker.ready;
+        await reg.showNotification('FloodPing: Uji Coba Peringatan', {
+          body: 'Sistem peringatan dini aktif di perangkat Anda (Mode Fallback Lokal).',
+          icon: '/static/favicon.svg',
+          badge: '/static/favicon.svg',
+          tag: 'test-push-local',
+          vibrate: [200, 100, 200]
+        });
+      } catch (swErr) {
+        console.warn('[Push] Local notification fallback error:', swErr);
+      }
+    }
   }
 }
 
@@ -2568,11 +2663,11 @@ function updatePushSubscriptionUI(isSubscribed, label) {
     drawerPushBtnText.textContent = isSubscribed ? 'Perbarui Izin Notifikasi' : 'Aktifkan Notifikasi';
   }
 
-  // Header Bell Icon sync
+  // Header Bell Icon sync (SAFE FOR SVG: uses setAttribute instead of .className)
   const headerBell = document.getElementById('header-bell-icon');
   const headerBellText = document.getElementById('header-bell-text');
   if (headerBell) {
-    headerBell.className = isSubscribed ? 'w-4 h-4 text-emerald-400 animate-bounce' : 'w-4 h-4 text-slate-400';
+    headerBell.setAttribute('class', isSubscribed ? 'w-4 h-4 text-emerald-400' : 'w-4 h-4 text-slate-400');
   }
   if (headerBellText) {
     headerBellText.textContent = isSubscribed ? 'Notif Aktif' : 'Notifikasi';

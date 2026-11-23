@@ -733,21 +733,46 @@ async def test_push(operator: Dict = Depends(get_current_operator)):
         "body": "Sistem Web Push PWA berfungsi normal. Siap menerima peringatan siaga & bahaya!",
         "tag": "floodping-test",
         "renotify": True,
+        "urgency": "high",
         "vibrate": [100, 50, 100],
         "data": {
             "action_url": "/"
         }
     }
+
+    subs = database.get_all_push_subscriptions()
+    total_subs = len(subs)
+
+    if total_subs == 0:
+        return {
+            "ok": False,
+            "sent_count": 0,
+            "total_subs": 0,
+            "detail": "Belum ada perangkat terdaftar. Klik ikon lonceng untuk mengaktifkan notifikasi dulu."
+        }
+
     sent_count = await notifier.broadcast_push_notification(payload, vapid_cfg)
     database.save_audit_log(
         username=operator["username"],
         name=operator["name"],
         action="TEST_PUSH",
-        detail=f"Uji push dikirim ke {sent_count} perangkat"
+        detail=f"Uji push dikirim ke {sent_count}/{total_subs} perangkat"
     )
+
+    if sent_count == 0 and total_subs > 0:
+        last_err = notifier.get_last_push_error() or "Endpoint push browser menolak permintaan."
+        return {
+            "ok": False,
+            "sent_count": 0,
+            "total_subs": total_subs,
+            "detail": f"Gagal mengirim ke {total_subs} perangkat terdaftar: {last_err}"
+        }
+
     return {
         "ok": True,
-        "message": f"Test push dikirim ke {sent_count} perangkat terdaftar oleh {operator['name']}."
+        "sent_count": sent_count,
+        "total_subs": total_subs,
+        "message": f"Uji notifikasi berhasil dikirim ke {sent_count} dari {total_subs} perangkat terdaftar."
     }
 
 

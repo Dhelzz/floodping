@@ -15,14 +15,22 @@ logger = logging.getLogger("FloodPing.Notifier")
 # Active alarm burst tasks by device_id
 _alarm_tasks: Dict[str, asyncio.Task] = {}
 _is_alarm_active: bool = False
+_last_push_error: Optional[str] = None
 
 
 def is_any_alarm_active() -> bool:
     return _is_alarm_active or len(_alarm_tasks) > 0
 
 
+def get_last_push_error() -> Optional[str]:
+    """Retrieve the last recorded error message during Web Push dispatch."""
+    global _last_push_error
+    return _last_push_error
+
+
 def send_web_push(subscription_info: Dict[str, Any], payload: Dict[str, Any], vapid_config: Dict[str, Any]) -> bool:
-    """Send push notification to single subscription using pywebpush with error handling."""
+    """Send push notification to single subscription using pywebpush with error handling and high urgency."""
+    global _last_push_error
     try:
         from pywebpush import webpush, WebPushException
         from py_vapid import Vapid
@@ -34,22 +42,43 @@ def send_web_push(subscription_info: Dict[str, Any], payload: Dict[str, Any], va
 
         # If private key is PEM string, instantiate via Vapid.from_pem for py_vapid
         if isinstance(vapid_private, str) and "-----BEGIN" in vapid_private:
-            vapid_key_arg = Vapid.from_pem(vapid_private.encode("utf-8"))
+            try:
+                vapid_key_arg = Vapid.from_pem(vapid_private.encode("utf-8"))
+            except Exception as e:
+                logger.warning(f"[Push] Vapid.from_pem error, falling back to raw key: {e}")
+                vapid_key_arg = vapid_private
         else:
             vapid_key_arg = vapid_private
+
+        urgency = payload.get("urgency", "high")
+        custom_headers = {
+            "Urgency": urgency
+        }
 
         webpush(
             subscription_info=subscription_info,
             data=json.dumps(payload),
             vapid_private_key=vapid_key_arg,
             vapid_claims=vapid_claims,
+            headers=custom_headers,
+            ttl=60,
             timeout=5
         )
+        _last_push_error = None
         return True
     except Exception as exc:
+        status_code = getattr(getattr(exc, "response", None), "status_code", None)
+        response_text = getattr(getattr(exc, "response", None), "text", None)
         err_msg = str(exc)
+        if status_code:
+            err_msg += f" (HTTP {status_code}"
+            if response_text:
+                err_msg += f": {response_text[:120]}"
+            err_msg += ")"
+        _last_push_error = err_msg
+
         # Check if subscription has expired or is gone (HTTP 404 or 410)
-        if "410" in err_msg or "404" in err_msg or "Gone" in err_msg:
+        if status_code in (404, 410) or "410" in err_msg or "404" in err_msg or "Gone" in err_msg:
             endpoint = subscription_info.get("endpoint", "")
             if endpoint:
                 delete_push_subscription(endpoint)

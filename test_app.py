@@ -172,6 +172,18 @@ def run_tests():
     assert res.status_code == 200
     print("[PASS] POST /api/v1/subscribe -> Registered successfully")
 
+    # 10b. Test Test-Push Endpoint (Verification of sent_count, total_subs, and detailed error reporting)
+    unauth_test_push = client.post("/api/v1/test-push")
+    assert unauth_test_push.status_code == 401
+    print("[PASS] POST /api/v1/test-push without token -> 401 Unauthorized (Protected)")
+
+    auth_test_push = client.post("/api/v1/test-push", headers=auth_headers)
+    assert auth_test_push.status_code == 200
+    tp_data = auth_test_push.json()
+    assert "sent_count" in tp_data and "total_subs" in tp_data
+    assert tp_data["total_subs"] >= 1
+    print(f"[PASS] POST /api/v1/test-push -> 200 OK (sent: {tp_data['sent_count']}, total: {tp_data['total_subs']})")
+
     # 11. Test Dynamic Post Management CRUD
     # CREATE POST
     new_post_payload = {

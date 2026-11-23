@@ -725,6 +725,11 @@ function switchView(viewName) {
   if (viewName === 'dashboard') {
     updateKpiBar();
     fetchDashboardRecentAlerts();
+    setTimeout(() => {
+      if (window.floodMap) {
+        window.floodMap.invalidateSize();
+      }
+    }, 120);
   } else if (viewName === 'log') {
     fetchLogs();
   } else if (viewName === 'settings') {
@@ -772,6 +777,9 @@ function selectPost(deviceId) {
   updateDashboardHero();
   updateStationStrip();
   loadTelemetryChart(deviceId);
+  if (window.updateMapSelection) {
+    window.updateMapSelection(deviceId);
+  }
 }
 
 // Update Top Overview Cards Strip
@@ -919,6 +927,12 @@ function updateDashboardHero() {
   if (lblB) lblB.textContent = `Bahaya: ${batas_bahaya}cm`;
   if (elSubTh) elSubTh.textContent = `Ambang Waspada: ${batas_waspada} cm • Bahaya: ${batas_bahaya} cm`;
 
+  // Update Smart Contextual Insight
+  updateContextualInsight(pInfo, tData, hasActiveData, status, d0, batas_waspada, batas_bahaya);
+
+  // Update Radial Arc Gauge + Animated Liquid Wave
+  updateRadialWaterGauge(hasActiveData ? (tData.tinggi_air || 0) : 0, d0, status, hasActiveData);
+
   if (!hasActiveData) {
     // Zero-out disconnected hardware node without active override
     if (elWater) elWater.textContent = "0.0";
@@ -934,6 +948,11 @@ function updateDashboardHero() {
     }
     if (elRain) elRain.textContent = "0";
     if (elRainStatus) elRainStatus.textContent = 'Sensor Terputus (Standby)';
+    const elRainValid = document.getElementById('metric-rain-valid');
+    if (elRainValid) {
+      elRainValid.className = 'text-slate-500 font-medium flex items-center space-x-1';
+      elRainValid.innerHTML = '<span>— Standby</span>';
+    }
     if (elTemp) elTemp.textContent = "0.0";
     if (elHum) elHum.textContent = "0";
     if (elUpdated) elUpdated.textContent = 'Terputus (>15 detik)';
@@ -963,6 +982,18 @@ function updateDashboardHero() {
       else if (rainPct > 15) elRainStatus.textContent = 'Gerimis / Hujan Ringan';
       else elRainStatus.textContent = 'Tidak Ada Hujan';
     }
+    const elRainValid = document.getElementById('metric-rain-valid');
+    if (elRainValid) {
+      const isValid = tData.hujan_valid !== false;
+      if (isValid) {
+        elRainValid.className = 'text-emerald-400 font-bold flex items-center space-x-1';
+        elRainValid.innerHTML = '<i data-lucide="check" class="w-3 h-3 stroke-[2]"></i><span>Valid</span>';
+      } else {
+        elRainValid.className = 'text-amber-400 font-bold flex items-center space-x-1';
+        elRainValid.innerHTML = '<i data-lucide="alert-circle" class="w-3 h-3 stroke-[2]"></i><span>Fluktuatif</span>';
+      }
+      lucide.createIcons({ root: elRainValid });
+    }
 
     if (elTemp) elTemp.textContent = tData.suhu !== undefined ? tData.suhu.toFixed(1) : '--';
     if (elHum) elHum.textContent = tData.kelembapan !== undefined ? tData.kelembapan.toFixed(0) : '--';
@@ -972,6 +1003,305 @@ function updateDashboardHero() {
   updateLogFilterDeviceOptions();
   updateKpiBar();
 }
+
+// -------------------------------------------------------------
+// RADIAL ARC GAUGE + ANIMATED LIQUID WAVE INDICATOR
+// -------------------------------------------------------------
+function updateRadialWaterGauge(waterLevel, d0, status, hasActiveData) {
+  const arcEl = document.getElementById('radial-gauge-arc');
+  const pctEl = document.getElementById('radial-gauge-pct');
+  const statusEl = document.getElementById('radial-gauge-status');
+  const waveGroup = document.getElementById('liquid-wave-group');
+  const frontWave = document.getElementById('liquid-wave-front-path');
+  const backWave = document.getElementById('liquid-wave-back-path');
+
+  if (!arcEl || !pctEl) return;
+
+  const validD0 = Number(d0) > 0 ? Number(d0) : 150;
+  const pct = hasActiveData ? Math.min(100, Math.max(0, (waterLevel / validD0) * 100)) : 0;
+
+  // Arc circumference: 2 * PI * 48 = 301.6
+  const circumference = 301.6;
+  const offset = circumference - (pct / 100) * circumference;
+  arcEl.style.strokeDashoffset = offset.toFixed(1);
+
+  pctEl.textContent = `${pct.toFixed(0)}%`;
+
+  // Wave group vertical position: 0% -> y=105 (empty bottom), 100% -> y=22 (full top)
+  const waveY = 105 - (pct / 100) * 83;
+  if (waveGroup) {
+    waveGroup.setAttribute('transform', `translate(0, ${waveY.toFixed(1)})`);
+  }
+
+  // Color mapping based on status
+  let strokeGradient = 'url(#gauge-gradient-cyan)';
+  let frontColor = '#0ea5e9';
+  let backColor = '#06b6d4';
+  let glowColor = 'drop-shadow(0 0 10px rgba(6, 182, 212, 0.45))';
+  let statusText = 'AMAN';
+  let statusColorClass = 'text-emerald-400';
+
+  if (!hasActiveData) {
+    arcEl.setAttribute('stroke', '#475569');
+    arcEl.style.filter = 'none';
+    if (frontWave) frontWave.setAttribute('fill', '#1e293b');
+    if (backWave) backWave.setAttribute('fill', '#334155');
+    if (statusEl) {
+      statusEl.textContent = 'OFFLINE';
+      statusEl.className = 'text-[8px] font-bold text-slate-500 tracking-wider uppercase';
+    }
+    return;
+  }
+
+  if (status === 'BAHAYA') {
+    strokeGradient = 'url(#gauge-gradient-crimson)';
+    frontColor = '#dc2626';
+    backColor = '#f43f5e';
+    glowColor = 'drop-shadow(0 0 12px rgba(239, 68, 68, 0.75))';
+    statusText = 'BAHAYA';
+    statusColorClass = 'text-rose-400';
+  } else if (status === 'WASPADA') {
+    strokeGradient = 'url(#gauge-gradient-amber)';
+    frontColor = '#d97706';
+    backColor = '#fbbf24';
+    glowColor = 'drop-shadow(0 0 10px rgba(245, 158, 11, 0.5))';
+    statusText = 'WASPADA';
+    statusColorClass = 'text-amber-400';
+  } else if (status === 'SIAGA') {
+    strokeGradient = 'url(#gauge-gradient-blue)';
+    frontColor = '#0284c7';
+    backColor = '#38bdf8';
+    glowColor = 'drop-shadow(0 0 10px rgba(14, 165, 233, 0.5))';
+    statusText = 'SIAGA';
+    statusColorClass = 'text-sky-400';
+  } else {
+    // AMAN
+    strokeGradient = 'url(#gauge-gradient-cyan)';
+    frontColor = '#0ea5e9';
+    backColor = '#10b981';
+    glowColor = 'drop-shadow(0 0 10px rgba(16, 185, 129, 0.45))';
+    statusText = 'AMAN';
+    statusColorClass = 'text-emerald-400';
+  }
+
+  arcEl.setAttribute('stroke', strokeGradient);
+  arcEl.style.filter = glowColor;
+  if (frontWave) frontWave.setAttribute('fill', frontColor);
+  if (backWave) backWave.setAttribute('fill', backColor);
+  if (statusEl) {
+    statusEl.textContent = statusText;
+    statusEl.className = `text-[8px] font-bold ${statusColorClass} tracking-wider uppercase drop-shadow`;
+  }
+}
+
+// -------------------------------------------------------------
+// SMART CONTEXTUAL INSIGHTS
+// -------------------------------------------------------------
+function updateContextualInsight(pInfo, tData, hasActiveData, status, d0, batas_waspada, batas_bahaya) {
+  const elText = document.getElementById('hero-insight-text');
+  const elIcon = document.getElementById('hero-insight-icon');
+  const container = document.getElementById('hero-contextual-insight');
+  if (!elText || !container) return;
+
+  const water = Number(tData.tinggi_air) || 0;
+  const rain = Number(tData.hujan_persen) || 0;
+  const thWaspada = Number(batas_waspada) || 30;
+  const thBahaya = Number(batas_bahaya) || 60;
+
+  let text = '';
+  let iconName = 'shield-check';
+  let badgeColor = 'text-emerald-400';
+  let borderBg = 'border-emerald-500/20 bg-emerald-950/20';
+
+  if (!hasActiveData) {
+    text = 'Node hardware tidak mengirim heartbeat >15 detik — cek daya/WiFi';
+    iconName = 'wifi-off';
+    badgeColor = 'text-rose-400';
+    borderBg = 'border-rose-500/30 bg-rose-950/25';
+  } else if (status === 'BAHAYA' || water >= thBahaya) {
+    text = `Banjir kritis terdeteksi (${water.toFixed(1)} cm)! Melebihi ambang batas bahaya (${thBahaya} cm) — Segera ambil tindakan darurat`;
+    iconName = 'alert-triangle';
+    badgeColor = 'text-rose-400';
+    borderBg = 'border-rose-500/35 bg-rose-950/35';
+  } else if (status === 'WASPADA' || water >= thWaspada) {
+    const sisa = Math.max(0, thBahaya - water).toFixed(1);
+    text = `Mendekati ambang batas • Siaga kenaikan debit air (Sisa ${sisa} cm menuju status Bahaya)`;
+    iconName = 'alert-circle';
+    badgeColor = 'text-amber-400';
+    borderBg = 'border-amber-500/30 bg-amber-950/25';
+  } else if (rain >= 20 || status === 'SIAGA') {
+    text = `Hujan aktif terdeteksi (${rain.toFixed(0)}%) • Pemantauan ultrasonik siaga penuh`;
+    iconName = 'cloud-rain';
+    badgeColor = 'text-sky-400';
+    borderBg = 'border-sky-500/30 bg-sky-950/25';
+  } else {
+    const safeMargin = Math.max(0, thWaspada - water).toFixed(1);
+    text = `Kondisi terkendali • Jarak aman ${safeMargin} cm menuju ambang Waspada (${thWaspada} cm)`;
+    iconName = 'shield-check';
+    badgeColor = 'text-emerald-400';
+    borderBg = 'border-emerald-500/20 bg-emerald-950/20';
+  }
+
+  elText.textContent = text;
+  container.className = `mt-4 p-2.5 sm:px-3.5 sm:py-2 rounded-xl border flex items-center space-x-2.5 text-xs text-slate-200 transition-all duration-300 ${borderBg}`;
+  if (elIcon) {
+    elIcon.setAttribute('data-lucide', iconName);
+    elIcon.className = `w-4 h-4 ${badgeColor} shrink-0`;
+    lucide.createIcons({ root: container });
+  }
+}
+
+// -------------------------------------------------------------
+// INTERACTIVE DARK RADAR MAP (LEAFLET + CARTODB DARK MATTER)
+// -------------------------------------------------------------
+window.stationMarkers = {};
+
+function initOrUpdateStationMap() {
+  const mapContainer = document.getElementById('station-map');
+  if (!mapContainer || typeof L === 'undefined') return;
+
+  if (!window.floodMap) {
+    // Center Pamulang Barat
+    window.floodMap = L.map('station-map', {
+      zoomControl: true,
+      attributionControl: true,
+      scrollWheelZoom: false
+    }).setView([-6.3465, 106.728], 13);
+
+    L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+      maxZoom: 19,
+      subdomains: 'abcd',
+      attribution: '&copy; <a href="https://carto.com/">CARTO</a> &copy; OpenStreetMap'
+    }).addTo(window.floodMap);
+
+    setTimeout(() => {
+      if (window.floodMap) window.floodMap.invalidateSize();
+    }, 200);
+  }
+
+  const postIds = Object.keys(state.posts);
+  const counterEl = document.getElementById('map-posts-counter');
+  if (counterEl) counterEl.textContent = `${postIds.length} Pos Terdaftar`;
+
+  postIds.forEach(pid => {
+    const p = state.posts[pid];
+    if (!p || p.lat === undefined || p.lon === undefined) return;
+
+    const lat = Number(p.lat);
+    const lon = Number(p.lon);
+    if (isNaN(lat) || isNaN(lon)) return;
+
+    const t = state.telemetry[pid] || {};
+    const isDummy = p.type === 'dummy';
+    const isOverride = !!state.overrides[pid];
+    const isHardwareOnline = !isDummy && (p.is_online === true || (t.source && ['ESP32_HTTP', 'SERIAL', 'HTTP'].includes(t.source) && t.status !== 'OFFLINE' && p.is_online !== false));
+    const isRealOnline = isDummy || isHardwareOnline;
+    const hasActiveData = isRealOnline || isOverride;
+    const status = hasActiveData ? (t.status || p.status || 'AMAN') : 'OFFLINE';
+    const isSelected = (state.selectedPost === pid);
+
+    let pulseColor = 'bg-emerald-400';
+    let dotColor = 'bg-emerald-500';
+    let glowShadow = 'shadow-[0_0_12px_rgba(16,185,129,0.8)]';
+
+    if (!hasActiveData) {
+      pulseColor = 'bg-slate-500';
+      dotColor = 'bg-slate-600';
+      glowShadow = 'shadow-none';
+    } else if (status === 'BAHAYA') {
+      pulseColor = 'bg-rose-500';
+      dotColor = 'bg-rose-600';
+      glowShadow = 'shadow-[0_0_14px_rgba(239,68,68,0.9)]';
+    } else if (status === 'WASPADA') {
+      pulseColor = 'bg-amber-400';
+      dotColor = 'bg-amber-500';
+      glowShadow = 'shadow-[0_0_12px_rgba(245,158,11,0.85)]';
+    } else if (status === 'SIAGA') {
+      pulseColor = 'bg-sky-400';
+      dotColor = 'bg-sky-500';
+      glowShadow = 'shadow-[0_0_12px_rgba(14,165,233,0.8)]';
+    }
+
+    const waterLevel = (hasActiveData && t.tinggi_air !== undefined) ? Number(t.tinggi_air).toFixed(1) : '0.0';
+
+    const iconHtml = `
+      <div class="relative flex items-center justify-center cursor-pointer group">
+        ${hasActiveData ? `<span class="radar-pulse-ring absolute w-7 h-7 rounded-full ${pulseColor} opacity-75"></span>` : ''}
+        ${isSelected ? `<span class="absolute w-8 h-8 rounded-full border-2 border-cyan-400 animate-pulse"></span>` : ''}
+        <span class="relative w-4 h-4 rounded-full ${dotColor} border-2 ${isSelected ? 'border-cyan-300 ring-2 ring-cyan-400/50' : 'border-white'} ${glowShadow}"></span>
+        <span class="absolute -bottom-5 px-1.5 py-0.5 rounded-md bg-slate-950/90 text-[9px] font-mono font-bold ${isSelected ? 'text-cyan-300 border border-cyan-400/60' : 'text-slate-300 border border-white/10'} whitespace-nowrap shadow-md">${pid}</span>
+      </div>
+    `;
+
+    const customIcon = L.divIcon({
+      className: 'custom-station-icon',
+      html: iconHtml,
+      iconSize: [28, 28],
+      iconAnchor: [14, 14]
+    });
+
+    const popupHtml = `
+      <div class="p-3 space-y-2 min-w-[200px] font-sans">
+        <div class="flex items-center justify-between gap-2 border-b border-white/10 pb-1.5">
+          <span class="font-black text-sm text-white font-mono">${pid}</span>
+          <span class="text-[9px] font-bold px-2 py-0.5 rounded-full ${hasActiveData ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30' : 'bg-slate-800 text-slate-400'}">${status}</span>
+        </div>
+        <div class="text-xs text-slate-300 font-medium">${p.name || pid}</div>
+        <div class="grid grid-cols-2 gap-2 text-[11px] pt-1">
+          <div>
+            <div class="text-[9px] text-slate-400 font-semibold uppercase">Tinggi Air</div>
+            <div class="font-mono font-bold text-white">${waterLevel} cm</div>
+          </div>
+          <div>
+            <div class="text-[9px] text-slate-400 font-semibold uppercase">Sensor d0</div>
+            <div class="font-mono text-slate-300">${p.d0 || 150} cm</div>
+          </div>
+        </div>
+        <button onclick="selectPost('${pid}')" class="w-full mt-2 py-1.5 rounded-lg bg-gradient-to-r from-sky-500 to-cyan-500 hover:from-sky-400 hover:to-cyan-400 text-white text-[11px] font-bold transition-all flex items-center justify-center space-x-1 shadow-md shadow-cyan-500/20">
+          <span>Pilih &amp; Fokus Pos Ini</span>
+        </button>
+      </div>
+    `;
+
+    if (window.stationMarkers[pid]) {
+      window.stationMarkers[pid].setIcon(customIcon);
+      window.stationMarkers[pid].setLatLng([lat, lon]);
+      window.stationMarkers[pid].setPopupContent(popupHtml);
+    } else {
+      const marker = L.marker([lat, lon], { icon: customIcon }).addTo(window.floodMap);
+      marker.bindPopup(popupHtml, { maxWidth: 260 });
+      marker.on('click', () => {
+        selectPost(pid);
+      });
+      window.stationMarkers[pid] = marker;
+    }
+  });
+}
+
+function resetMapBounds() {
+  if (!window.floodMap) return;
+  const postIds = Object.keys(state.posts);
+  const latLngs = [];
+  postIds.forEach(pid => {
+    const p = state.posts[pid];
+    if (p && !isNaN(p.lat) && !isNaN(p.lon)) {
+      latLngs.push([Number(p.lat), Number(p.lon)]);
+    }
+  });
+  if (latLngs.length > 0) {
+    window.floodMap.fitBounds(latLngs, { padding: [40, 40], maxZoom: 15 });
+  }
+}
+
+window.updateMapSelection = function(deviceId) {
+  if (!window.floodMap || !window.stationMarkers) return;
+  const m = window.stationMarkers[deviceId];
+  if (m) {
+    window.floodMap.panTo(m.getLatLng(), { animate: true, duration: 0.8 });
+  }
+  // Re-render markers to update active selection ring
+  initOrUpdateStationMap();
+};
 
 // Update Top Compact KPI Bar
 function updateKpiBar() {
@@ -1561,6 +1891,7 @@ function handleWebSocketMessage(msg) {
     loadTelemetryChart(state.selectedPost);
     updateKpiBar();
     fetchDashboardRecentAlerts();
+    initOrUpdateStationMap();
 
     if (state.currentView === 'settings') {
       renderSettingsPostsManagement();
@@ -1578,6 +1909,7 @@ function handleWebSocketMessage(msg) {
     updateStationStrip();
     updateDashboardHero();
     updateKpiBar();
+    initOrUpdateStationMap();
     if (state.currentView === 'posts') renderPostsList();
     if (state.currentView === 'settings') {
       renderSettingsPostsManagement();
@@ -1592,6 +1924,7 @@ function handleWebSocketMessage(msg) {
 
     updateStationStrip();
     updateKpiBar();
+    initOrUpdateStationMap();
     if (devId === state.selectedPost) {
       updateDashboardHero();
       appendTelemetryToChart(devId, msg.data);
@@ -1610,6 +1943,7 @@ function handleWebSocketMessage(msg) {
     updateStationStrip();
     updateDashboardHero();
     updateKpiBar();
+    initOrUpdateStationMap();
     if (state.currentView === 'posts') renderPostsList();
   } else if (msg.type === 'STATUS_TRANSITION') {
     console.log(`[Alert] ${msg.device_id} transitioned: ${msg.old_status} -> ${msg.new_status}`);
@@ -2952,6 +3286,15 @@ window.addEventListener('DOMContentLoaded', () => {
   // Check active operator auth session on load
   checkAuthStatus();
 
+  // 2026 Liquid Glass Cursor Spotlight Tracker
+  document.addEventListener('mousemove', (e) => {
+    const card = e.target.closest('.glass-card');
+    if (!card) return;
+    const rect = card.getBoundingClientRect();
+    card.style.setProperty('--mouse-x', `${e.clientX - rect.left}px`);
+    card.style.setProperty('--mouse-y', `${e.clientY - rect.top}px`);
+  }, { passive: true });
+
   // Navigation event listeners
   document.querySelectorAll('[data-nav-target]').forEach(btn => {
     btn.addEventListener('click', () => {
@@ -2962,6 +3305,15 @@ window.addEventListener('DOMContentLoaded', () => {
 
   // Explicitly activate dashboard active pill styling on load
   switchView('dashboard');
+
+  // Initialize Station Radar Map
+  initOrUpdateStationMap();
+
+  window.addEventListener('resize', () => {
+    if (window.floodMap) {
+      window.floodMap.invalidateSize();
+    }
+  });
 
   // Initialize dynamic firmware snippet URL & Web Serial support check
   updateFirmwareSnippetUI();

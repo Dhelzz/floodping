@@ -29,7 +29,9 @@ const state = {
   vapidPublicKey: window.VAPID_PUBLIC_KEY || '',
   apiKey: window.API_KEY || '',
   isPushSubscribed: false,
-  pushSubscription: null
+  pushSubscription: null,
+  stationHistory: {},
+  currentLogs: []
 };
 
 // ==========================================
@@ -783,19 +785,29 @@ function switchView(viewName) {
     updateNavSlidingPill(activeDesktopBtn);
   }
 
-  // Fluid spring cascade reveal for cards in newly switched view
+  // 60fps Staggered Card Assembly on Tab Switch (Pure GPU translate3d & opacity)
   setTimeout(() => {
     const viewEl = document.getElementById(`view-${viewName}`);
     if (viewEl) {
-      const cards = viewEl.querySelectorAll('.reveal-on-scroll');
-      cards.forEach((c, idx) => {
-        c.style.setProperty('--stagger-index', Math.min(idx, 7));
-        c.classList.remove('is-revealed');
-        void c.offsetWidth;
-        c.classList.add('is-revealed');
+      const cards = viewEl.querySelectorAll('.glass-card');
+      cards.forEach((card, idx) => {
+        if (idx < 8) {
+          card.style.opacity = '0';
+          card.style.transform = 'translate3d(0, 22px, 0) scale(0.97)';
+          card.style.transition = 'none';
+          void card.offsetWidth;
+          card.style.transition = `opacity 0.45s cubic-bezier(0.22, 1, 0.36, 1) ${idx * 55}ms, transform 0.45s cubic-bezier(0.22, 1, 0.36, 1) ${idx * 55}ms`;
+          card.style.opacity = '1';
+          card.style.transform = 'translate3d(0, 0, 0) scale(1)';
+        } else {
+          card.style.opacity = '1';
+          card.style.transform = 'translate3d(0, 0, 0) scale(1)';
+        }
       });
+      const revealItems = viewEl.querySelectorAll('.reveal-on-scroll');
+      revealItems.forEach(el => el.classList.add('is-revealed'));
     }
-  }, 60);
+  }, 40);
 
   if (viewName === 'dashboard') {
     updateKpiBar();
@@ -850,19 +862,29 @@ function switchSettingsTab(tabName) {
   }
 }
 
-// Select Monitoring Station (with Smooth Tactile Morph)
+// Select Monitoring Station (with 60fps Staggered Assembly)
 function selectPost(deviceId) {
   state.selectedPost = deviceId;
-  const heroCard = document.getElementById('hero-station-card');
-  const heroMetrics = document.getElementById('hero-bento-metrics');
-  [heroCard, heroMetrics].forEach(el => {
+
+  const assemblyTargets = [
+    document.getElementById('hero-station-card'),
+    document.getElementById('bento-water-card'),
+    document.getElementById('bento-rain-card'),
+    document.getElementById('bento-climate-card')
+  ];
+
+  assemblyTargets.forEach((el, idx) => {
     if (el) {
-      el.classList.remove('station-morph', 'fade-morph');
+      el.style.opacity = '0.65';
+      el.style.transform = 'translate3d(0, 14px, 0) scale(0.985)';
+      el.style.transition = 'none';
       void el.offsetWidth;
-      el.classList.add('station-morph');
-      setTimeout(() => el.classList.remove('station-morph'), 350);
+      el.style.transition = `opacity 0.34s cubic-bezier(0.22, 1, 0.36, 1) ${idx * 45}ms, transform 0.34s cubic-bezier(0.22, 1, 0.36, 1) ${idx * 45}ms`;
+      el.style.opacity = '1';
+      el.style.transform = 'translate3d(0, 0, 0) scale(1)';
     }
   });
+
   updateDashboardHero();
   updateStationStrip();
   loadTelemetryChart(deviceId);
@@ -1197,8 +1219,50 @@ function updateRadialWaterGauge(waterLevel, d0, status, hasActiveData) {
 }
 
 // -------------------------------------------------------------
-// SMART CONTEXTUAL INSIGHTS
+// SMART CONTEXTUAL INSIGHTS & FLOOD ETA PREDICTOR
 // -------------------------------------------------------------
+
+// Calculate Rate of Water Rise (cm / minute) from Recent Station History
+function calculateWaterRateOfRise(deviceId) {
+  const history = state.stationHistory && state.stationHistory[deviceId];
+  if (!history || history.length < 2) return null;
+
+  // Use the last 4 to 12 data points
+  const sample = history.slice(-10);
+  if (sample.length < 2) return null;
+
+  const firstPt = sample[0];
+  const lastPt = sample[sample.length - 1];
+
+  const firstVal = Number(firstPt.tinggi_air);
+  const lastVal = Number(lastPt.tinggi_air);
+  if (isNaN(firstVal) || isNaN(lastVal)) return null;
+
+  const dWater = lastVal - firstVal; // in cm
+
+  // Calculate elapsed time in minutes
+  let dMinutes = 0;
+  if (firstPt.timestamp && lastPt.timestamp) {
+    const t0 = new Date(firstPt.timestamp.replace(' ', 'T')).getTime();
+    const t1 = new Date(lastPt.timestamp.replace(' ', 'T')).getTime();
+    if (!isNaN(t0) && !isNaN(t1) && t1 > t0) {
+      dMinutes = (t1 - t0) / 60000;
+    }
+  }
+
+  // Fallback: assume ~2.5s telemetry interval if timestamps are identical
+  if (dMinutes <= 0.05) {
+    dMinutes = ((sample.length - 1) * 2.5) / 60;
+  }
+
+  const ratePerMin = dWater / dMinutes; // cm / minute
+  return {
+    rate: ratePerMin,
+    delta: dWater,
+    minutes: dMinutes
+  };
+}
+
 function updateContextualInsight(pInfo, tData, hasActiveData, status, d0, batas_waspada, batas_bahaya) {
   const elText = document.getElementById('hero-insight-text');
   const elIcon = document.getElementById('hero-insight-icon');
@@ -1209,6 +1273,10 @@ function updateContextualInsight(pInfo, tData, hasActiveData, status, d0, batas_
   const rain = Number(tData.hujan_persen) || 0;
   const thWaspada = Number(batas_waspada) || 30;
   const thBahaya = Number(batas_bahaya) || 60;
+
+  // Calculate Rate of Rise (cm/min) & Flood ETA
+  const rateInfo = calculateWaterRateOfRise(state.selectedPost);
+  const rate = rateInfo ? rateInfo.rate : 0;
 
   let text = '';
   let iconName = 'shield-check';
@@ -1225,20 +1293,35 @@ function updateContextualInsight(pInfo, tData, hasActiveData, status, d0, batas_
     iconName = 'alert-triangle';
     badgeColor = 'text-rose-400';
     borderBg = 'border-rose-500/35 bg-rose-950/35';
+  } else if (rate >= 0.3 && water < thBahaya) {
+    // Water is actively rising towards Bahaya threshold!
+    const sisa = Math.max(0, thBahaya - water);
+    const etaMin = Math.max(1, Math.round(sisa / rate));
+    text = `↗ Naik +${rate.toFixed(1)} cm/mnt • Estimasi capai Bahaya dalam ~${etaMin} menit (Sisa ${sisa.toFixed(1)} cm)`;
+    iconName = 'trending-up';
+    badgeColor = status === 'WASPADA' ? 'text-amber-400' : 'text-cyan-400';
+    borderBg = status === 'WASPADA' ? 'border-amber-500/30 bg-amber-950/25' : 'border-cyan-500/30 bg-cyan-950/25';
   } else if (status === 'WASPADA' || water >= thWaspada) {
     const sisa = Math.max(0, thBahaya - water).toFixed(1);
     text = `Mendekati ambang batas • Siaga kenaikan debit air (Sisa ${sisa} cm menuju status Bahaya)`;
     iconName = 'alert-circle';
     badgeColor = 'text-amber-400';
     borderBg = 'border-amber-500/30 bg-amber-950/25';
+  } else if (rate <= -0.3) {
+    // Water is actively receding
+    text = `↘ Surut ${rate.toFixed(1)} cm/mnt • Tren ketinggian air menurun & kondisi berangsur surut`;
+    iconName = 'trending-down';
+    badgeColor = 'text-cyan-300';
+    borderBg = 'border-cyan-500/25 bg-cyan-950/20';
   } else if (rain >= 20 || status === 'SIAGA') {
-    text = `Hujan aktif terdeteksi (${rain.toFixed(0)}%) • Pemantauan ultrasonik siaga penuh`;
+    text = `Hujan aktif (${rain.toFixed(0)}%) • Pemantauan ultrasonik siaga penuh`;
     iconName = 'cloud-rain';
     badgeColor = 'text-sky-400';
     borderBg = 'border-sky-500/30 bg-sky-950/25';
   } else {
     const safeMargin = Math.max(0, thWaspada - water).toFixed(1);
-    text = `Kondisi terkendali • Jarak aman ${safeMargin} cm menuju ambang Waspada (${thWaspada} cm)`;
+    const rateTxt = Math.abs(rate) > 0 ? ` (${rate >= 0 ? '+' : ''}${rate.toFixed(1)} cm/mnt)` : '';
+    text = `→ Stabil${rateTxt} • Jarak aman ${safeMargin} cm menuju ambang Waspada (${thWaspada} cm)`;
     iconName = 'shield-check';
     badgeColor = 'text-emerald-400';
     borderBg = 'border-emerald-500/20 bg-emerald-950/20';
@@ -1863,6 +1946,8 @@ async function loadTelemetryChart(deviceId, limit = null) {
     }
     const resp = await fetch(`/api/v1/telemetry/history?device_id=${deviceId}&limit=${lim}`);
     const history = await resp.json();
+    if (!state.stationHistory) state.stationHistory = {};
+    state.stationHistory[deviceId] = history;
 
     const labels = history.map(h => (h.timestamp ? h.timestamp.split(' ')[1] : ''));
     const waterData = history.map(h => h.tinggi_air);
@@ -1963,6 +2048,15 @@ async function loadTelemetryChart(deviceId, limit = null) {
 
     // Update Mini Hydrology Trend Strip (Max, Avg, Trend)
     updateHydrologyTrendStrip(history);
+
+    // Re-evaluate insight with freshly calculated rate of rise
+    const curPInfo = state.posts[deviceId] || {};
+    const curTData = state.telemetry[deviceId] || {};
+    const hasActive = isDeviceActive(deviceId);
+    const d0Val = Number(curPInfo.d0 || state.thresholds.sensor_height_d0 || 150);
+    const wVal = Number(curPInfo.threshold_waspada || state.thresholds.batas_waspada || 30);
+    const bVal = Number(curPInfo.threshold_bahaya || state.thresholds.batas_bahaya || 60);
+    updateContextualInsight(curPInfo, curTData, hasActive, curTData.status || 'AMAN', d0Val, wVal, bVal);
   } catch (e) {
     console.error('[Chart] Error loading history:', e);
   }
@@ -1970,6 +2064,14 @@ async function loadTelemetryChart(deviceId, limit = null) {
 
 function appendTelemetryToChart(deviceId, reading) {
   if (state.selectedPost !== deviceId || !state.chart) return;
+
+  if (!state.stationHistory) state.stationHistory = {};
+  if (!state.stationHistory[deviceId]) state.stationHistory[deviceId] = [];
+  state.stationHistory[deviceId].push(reading);
+  if (state.stationHistory[deviceId].length > 40) {
+    state.stationHistory[deviceId].shift();
+  }
+
   if (state.chartRange !== 'live') return; // Only stream-append when on Live view
 
   const timeLabel = reading.timestamp ? reading.timestamp.split(' ')[1] : '';
@@ -2338,6 +2440,7 @@ async function fetchLogs() {
   try {
     const resp = await fetch(url);
     const logs = await resp.json();
+    state.currentLogs = logs || [];
 
     if (!logs || logs.length === 0) {
       if (container) {
@@ -3877,20 +3980,323 @@ function initCommandPaletteListeners() {
   });
 }
 
-// Reading Progress Hairline Bar
-function initScrollProgressBar() {
-  const bar = document.getElementById('scroll-progress-bar');
-  if (!bar) return;
-  const updateBar = () => {
-    const scrollTop = window.scrollY || document.documentElement.scrollTop;
-    const docHeight = document.documentElement.scrollHeight - document.documentElement.clientHeight;
-    if (docHeight > 0) {
-      const pct = Math.min(100, Math.max(0, (scrollTop / docHeight) * 100));
-      bar.style.width = `${pct}%`;
+// Live Clock WIB (Command Center Real-time Clock)
+function initLiveClockWIB() {
+  const el = document.getElementById('clock-wib-text');
+  if (!el) return;
+
+  const updateClock = () => {
+    try {
+      const now = new Date();
+      const timeStr = now.toLocaleTimeString('id-ID', {
+        timeZone: 'Asia/Jakarta',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        hour12: false
+      }).replace(/\./g, ':');
+      el.textContent = `${timeStr} WIB`;
+    } catch (e) {
+      const d = new Date();
+      const pad = n => String(n).padStart(2, '0');
+      el.textContent = `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())} WIB`;
     }
   };
-  window.addEventListener('scroll', updateBar, { passive: true });
-  updateBar();
+
+  updateClock();
+  setInterval(updateClock, 1000);
+}
+
+// Print Official Telemetry Report (Clean PDF-Ready Layout)
+async function printTelemetryReport() {
+  let logsToPrint = state.currentLogs || [];
+  if (!logsToPrint || logsToPrint.length === 0) {
+    try {
+      const resp = await fetch('/api/v1/logs?limit=30');
+      logsToPrint = await resp.json();
+    } catch (e) {
+      logsToPrint = [];
+    }
+  }
+  logsToPrint = logsToPrint.slice(0, 30);
+
+  const now = new Date();
+  const printTimeStr = now.toLocaleDateString('id-ID', {
+    timeZone: 'Asia/Jakarta',
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric'
+  }) + ', ' + now.toLocaleTimeString('id-ID', {
+    timeZone: 'Asia/Jakarta',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit'
+  }).replace(/\./g, ':') + ' WIB';
+
+  const postsList = Object.keys(state.posts).map(pid => {
+    const p = state.posts[pid] || {};
+    const t = state.telemetry[pid] || {};
+    const isOnline = p.is_online !== undefined ? p.is_online : false;
+    const st = t.status || (isOnline ? 'AMAN' : 'OFFLINE');
+    const water = t.tinggi_air !== undefined ? `${Number(t.tinggi_air).toFixed(1)} cm` : '--';
+    const rain = t.hujan_persen !== undefined ? `${Number(t.hujan_persen).toFixed(0)}%` : '--';
+    const d0 = p.d0 || 150;
+    return `
+      <tr>
+        <td style="padding: 8px 10px; font-weight: bold; border-bottom: 1px solid #e2e8f0;">${escapeHtml(pid)}</td>
+        <td style="padding: 8px 10px; border-bottom: 1px solid #e2e8f0;">${escapeHtml(p.name || pid)}<br><small style="color: #64748b;">D0: ${d0} cm | Lat: ${p.latitude || '--'}, Lon: ${p.longitude || '--'}</small></td>
+        <td style="padding: 8px 10px; font-weight: bold; border-bottom: 1px solid #e2e8f0;">
+          <span style="display: inline-block; padding: 2px 8px; border-radius: 9999px; font-size: 11px; font-weight: bold; ${
+            st === 'BAHAYA' ? 'background: #fee2e2; color: #dc2626; border: 1px solid #f87171;' :
+            st === 'WASPADA' ? 'background: #fef3c7; color: #d97706; border: 1px solid #fbbf24;' :
+            st === 'SIAGA' ? 'background: #dbeafe; color: #2563eb; border: 1px solid #60a5fa;' :
+            'background: #dcfce7; color: #16a34a; border: 1px solid #86efac;'
+          }">${st}</span>
+        </td>
+        <td style="padding: 8px 10px; font-family: monospace; border-bottom: 1px solid #e2e8f0;">${water}</td>
+        <td style="padding: 8px 10px; font-family: monospace; border-bottom: 1px solid #e2e8f0;">${rain}</td>
+        <td style="padding: 8px 10px; border-bottom: 1px solid #e2e8f0; font-size: 11px;">${isOnline ? '<span style="color: #16a34a; font-weight: bold;">● ONLINE</span>' : '<span style="color: #64748b;">○ STANDBY</span>'}</td>
+      </tr>
+    `;
+  }).join('');
+
+  const logsRows = logsToPrint.map((l, idx) => {
+    const st = l.status || 'AMAN';
+    return `
+      <tr>
+        <td style="padding: 6px 8px; font-size: 11px; border-bottom: 1px solid #f1f5f9; text-align: center; color: #64748b;">${idx + 1}</td>
+        <td style="padding: 6px 8px; font-size: 11px; font-family: monospace; border-bottom: 1px solid #f1f5f9;">${escapeHtml(l.timestamp || '--')}</td>
+        <td style="padding: 6px 8px; font-size: 11px; font-weight: bold; border-bottom: 1px solid #f1f5f9;">${escapeHtml(l.device_id || '--')}</td>
+        <td style="padding: 6px 8px; font-size: 11px; font-family: monospace; border-bottom: 1px solid #f1f5f9; font-weight: 600;">${l.tinggi_air !== undefined ? Number(l.tinggi_air).toFixed(1) + ' cm' : '--'}</td>
+        <td style="padding: 6px 8px; font-size: 11px; font-family: monospace; border-bottom: 1px solid #f1f5f9;">${l.hujan_persen !== undefined ? Number(l.hujan_persen).toFixed(0) + '%' : '--'}</td>
+        <td style="padding: 6px 8px; font-size: 11px; border-bottom: 1px solid #f1f5f9;">${l.suhu ? l.suhu.toFixed(1) + '°C' : '--'} / ${l.kelembapan ? l.kelembapan.toFixed(0) + '%' : '--'}</td>
+        <td style="padding: 6px 8px; font-size: 11px; border-bottom: 1px solid #f1f5f9;">
+          <span style="font-size: 10px; font-weight: bold; padding: 2px 6px; border-radius: 4px; ${
+            st === 'BAHAYA' ? 'background: #fee2e2; color: #b91c1c;' :
+            st === 'WASPADA' ? 'background: #fef3c7; color: #b45309;' :
+            st === 'SIAGA' ? 'background: #e0f2fe; color: #0369a1;' :
+            'background: #f0fdf4; color: #15803d;'
+          }">${st}</span>
+        </td>
+      </tr>
+    `;
+  }).join('');
+
+  const reportHtml = `<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <title>Laporan Telemetri — FloodPing-Py Early-Warning</title>
+  <style>
+    @page { size: A4; margin: 15mm; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+      color: #0f172a;
+      background: #ffffff;
+      margin: 0;
+      padding: 24px;
+      line-height: 1.45;
+    }
+    .header-box {
+      border-bottom: 3px double #0284c7;
+      padding-bottom: 12px;
+      margin-bottom: 18px;
+    }
+    .header-box h1 {
+      margin: 0 0 4px 0;
+      font-size: 18px;
+      font-weight: 800;
+      color: #0369a1;
+      letter-spacing: -0.5px;
+      text-transform: uppercase;
+    }
+    .header-box p {
+      margin: 0;
+      font-size: 11px;
+      color: #475569;
+    }
+    .meta-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 6px;
+      padding: 10px 14px;
+      margin-bottom: 18px;
+      font-size: 11px;
+    }
+    .meta-item b {
+      display: block;
+      color: #64748b;
+      font-size: 10px;
+      text-transform: uppercase;
+    }
+    h2 {
+      font-size: 13px;
+      font-weight: 700;
+      color: #0f172a;
+      margin: 16px 0 8px 0;
+      border-left: 3px solid #0284c7;
+      padding-left: 8px;
+      text-transform: uppercase;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-bottom: 16px;
+      font-size: 11px;
+    }
+    th {
+      background: #f1f5f9;
+      color: #334155;
+      font-weight: 700;
+      text-align: left;
+      padding: 8px 10px;
+      border-top: 1px solid #cbd5e1;
+      border-bottom: 2px solid #94a3b8;
+      font-size: 10px;
+      text-transform: uppercase;
+    }
+    .signature-grid {
+      margin-top: 28px;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 30px;
+      font-size: 11px;
+      page-break-inside: avoid;
+    }
+    .sig-box {
+      border: 1px dashed #cbd5e1;
+      border-radius: 6px;
+      padding: 14px;
+      min-height: 90px;
+    }
+    .no-print {
+      margin-bottom: 16px;
+      padding: 10px;
+      background: #e0f2fe;
+      border: 1px solid #7dd3fc;
+      border-radius: 6px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+    }
+    .btn-print {
+      background: #0284c7;
+      color: white;
+      border: none;
+      padding: 6px 16px;
+      border-radius: 4px;
+      font-weight: bold;
+      cursor: pointer;
+    }
+    @media print {
+      .no-print { display: none; }
+      body { padding: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="no-print">
+    <span>Dokumen Siap Cetak / Simpan sebagai PDF</span>
+    <button class="btn-print" onclick="window.print()">Cetak / Save PDF</button>
+  </div>
+
+  <div class="header-box">
+    <h1>Sistem Pemantauan & Peringatan Dini Banjir IoT (FloodPing-Py)</h1>
+    <p>Laporan Resmi Telemetri Hidrologi & Status Siaga Banjir Pamulang, Tangerang Selatan</p>
+  </div>
+
+  <div class="meta-grid">
+    <div class="meta-item">
+      <b>Waktu Cetak Dokumen</b>
+      <span>${printTimeStr}</span>
+    </div>
+    <div class="meta-item">
+      <b>Wilayah Pemantauan</b>
+      <span>Pamulang, Tangerang Selatan</span>
+    </div>
+    <div class="meta-item">
+      <b>Sistem Akuisisi</b>
+      <span>ESP32-C3 Ultra-Low Latency Telemetry</span>
+    </div>
+  </div>
+
+  <h2>1. Ringkasan Status Terkini Pos Pemantauan</h2>
+  <table>
+    <thead>
+      <tr>
+        <th style="width: 10%;">ID Pos</th>
+        <th style="width: 38%;">Nama Pos & Lokasi Geografis</th>
+        <th style="width: 15%;">Status</th>
+        <th style="width: 13%;">Tinggi Air</th>
+        <th style="width: 12%;">Hujan</th>
+        <th style="width: 12%;">Node IoT</th>
+      </tr>
+    </thead>
+    <tbody>
+      ${postsList}
+    </tbody>
+  </table>
+
+  <h2>2. Log Telemetri Terfilter (Sampel 30 Data Terkini)</h2>
+  <table>
+    <thead>
+      <tr>
+        <th style="width: 5%; text-align: center;">No</th>
+        <th style="width: 25%;">Waktu (WIB)</th>
+        <th style="width: 12%;">ID Pos</th>
+        <th style="width: 15%;">Tinggi Air</th>
+        <th style="width: 13%;">Sensor Hujan</th>
+        <th style="width: 18%;">Suhu & Lembap</th>
+        <th style="width: 12%;">Status</th>
+      </tr>
+    </thead>
+    <tbody>
+      ${logsRows}
+    </tbody>
+  </table>
+
+  <div class="signature-grid">
+    <div class="sig-box">
+      <b>Catatan Lapangan & Petugas Piket:</b>
+      <div style="height: 50px;"></div>
+      <div style="border-top: 1px dotted #94a3b8; padding-top: 4px; color: #64748b; font-size: 10px;">
+        Nama Petugas: .....................................................
+      </div>
+    </div>
+    <div class="sig-box" style="text-align: right;">
+      <b>Pengesahan Sistem & Supervisor:</b>
+      <div style="height: 50px;"></div>
+      <div style="border-top: 1px dotted #94a3b8; padding-top: 4px; color: #64748b; font-size: 10px;">
+        Tanggal & Tanda Tangan: ...........................................
+      </div>
+    </div>
+  </div>
+
+  <div style="margin-top: 24px; text-align: center; font-size: 10px; color: #94a3b8; border-top: 1px solid #e2e8f0; padding-top: 8px;">
+    Dokumen ini dicetak otomatis oleh FloodPing-Py Command Center Engine • Laporan Hidrologi Berbasis IoT
+  </div>
+
+  <script>
+    window.addEventListener('load', () => {
+      setTimeout(() => { window.print(); }, 400);
+    });
+  </script>
+</body>
+</html>`;
+
+  const printWin = window.open('', '_blank');
+  if (printWin) {
+    printWin.document.open();
+    printWin.document.write(reportHtml);
+    printWin.document.close();
+  } else {
+    showToast('Pop-up Terblokir', 'Izinkan pop-up browser untuk mencetak atau menyimpan laporan PDF.', 'warning');
+  }
 }
 
 // Liquid Glass Boot Preloader Dismiss Controller
@@ -4007,8 +4413,8 @@ window.addEventListener('DOMContentLoaded', () => {
   // Explicitly activate dashboard active pill styling on load
   switchView('dashboard');
 
-  // Initialize Reading Progress, Ripple Effect & Scroll Reveal
-  initScrollProgressBar();
+  // Initialize Live Clock WIB, Ripple Effect & Scroll Reveal
+  initLiveClockWIB();
   initWaterRippleEffect();
   initScrollReveal();
 

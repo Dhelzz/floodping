@@ -652,7 +652,7 @@ async def get_weather():
 
 
 @app.post("/api/v1/simulate")
-async def simulate_status(payload: SimulateInput, operator: Dict = Depends(get_current_operator)):
+async def simulate_status(payload: SimulateInput, request: Request, operator: Dict = Depends(get_current_operator)):
     """
     Demo Simulator: Override any post (POS-01, POS-02, POS-03) to AMAN, SIAGA, WASPADA, or BAHAYA,
     or pass 'AUTO' to reset to normal realistic behavior. Protected: requires operator login.
@@ -665,7 +665,8 @@ async def simulate_status(payload: SimulateInput, operator: Dict = Depends(get_c
             username=operator["username"],
             name=operator["name"],
             action="SIMULASI",
-            detail=f"Pos {payload.device_id} diatur ke kondisi {payload.status or 'AUTO'}"
+            detail=f"Pos {payload.device_id} diatur ke kondisi {payload.status or 'AUTO'}",
+            ip=get_client_ip(request)
         )
 
         # Immediately generate and broadcast a reading with the new state
@@ -737,7 +738,7 @@ async def acknowledge_alarm(payload: Optional[AlarmAckInput] = None):
 
 
 @app.post("/api/v1/test-push")
-async def test_push(operator: Dict = Depends(get_current_operator)):
+async def test_push(request: Request, operator: Dict = Depends(get_current_operator)):
     """Send test notification to verify Web Push is working. Protected: requires operator login."""
     vapid_cfg = app_config.get("vapid", {})
     payload = {
@@ -768,7 +769,8 @@ async def test_push(operator: Dict = Depends(get_current_operator)):
         username=operator["username"],
         name=operator["name"],
         action="TEST_PUSH",
-        detail=f"Uji push dikirim ke {sent_count}/{total_subs} perangkat"
+        detail=f"Uji push dikirim ke {sent_count}/{total_subs} perangkat",
+        ip=get_client_ip(request)
     )
 
     if sent_count == 0 and total_subs > 0:
@@ -853,7 +855,7 @@ async def get_posts():
 
 
 @app.post("/api/v1/posts")
-async def create_post(payload: PostCreateInput, operator: Dict = Depends(get_current_operator)):
+async def create_post(payload: PostCreateInput, request: Request, operator: Dict = Depends(get_current_operator)):
     """Create a new monitoring post with ID, name, coords, d0, and mode. Protected."""
     clean_id = payload.device_id.strip().upper()
     if not clean_id:
@@ -896,7 +898,8 @@ async def create_post(payload: PostCreateInput, operator: Dict = Depends(get_cur
         username=operator["username"],
         name=operator["name"],
         action="TAMBAH_POS",
-        detail=f"Pos {clean_id} ({payload.name}) mode {post_type}"
+        detail=f"Pos {clean_id} ({payload.name}) mode {post_type}",
+        ip=get_client_ip(request)
     )
 
     # Broadcast updated posts to all connected WebSockets
@@ -913,7 +916,7 @@ async def create_post(payload: PostCreateInput, operator: Dict = Depends(get_cur
 
 
 @app.put("/api/v1/posts/{device_id}")
-async def update_post(device_id: str, payload: PostUpdateInput, operator: Dict = Depends(get_current_operator)):
+async def update_post(device_id: str, payload: PostUpdateInput, request: Request, operator: Dict = Depends(get_current_operator)):
     """Update configuration, mode, and dummy fine-tuning for an existing post. Protected."""
     clean_id = device_id.strip().upper()
     posts = app_config.setdefault("posts", {})
@@ -954,7 +957,8 @@ async def update_post(device_id: str, payload: PostUpdateInput, operator: Dict =
         username=operator["username"],
         name=operator["name"],
         action="UPDATE_POS",
-        detail=f"Pos {clean_id} diperbarui"
+        detail=f"Pos {clean_id} diperbarui",
+        ip=get_client_ip(request)
     )
 
     # Broadcast updated posts
@@ -971,7 +975,7 @@ async def update_post(device_id: str, payload: PostUpdateInput, operator: Dict =
 
 
 @app.delete("/api/v1/posts/{device_id}")
-async def delete_post(device_id: str, operator: Dict = Depends(get_current_operator)):
+async def delete_post(device_id: str, request: Request, operator: Dict = Depends(get_current_operator)):
     """Delete a monitoring post. Protected."""
     clean_id = device_id.strip().upper()
     posts = app_config.setdefault("posts", {})
@@ -993,7 +997,8 @@ async def delete_post(device_id: str, operator: Dict = Depends(get_current_opera
         username=operator["username"],
         name=operator["name"],
         action="HAPUS_POS",
-        detail=f"Pos {clean_id} dihapus"
+        detail=f"Pos {clean_id} dihapus",
+        ip=get_client_ip(request)
     )
 
     # Broadcast updated posts
@@ -1009,7 +1014,7 @@ async def delete_post(device_id: str, operator: Dict = Depends(get_current_opera
 
 
 @app.post("/api/v1/posts/{device_id}/calibrate")
-async def trigger_post_calibration(device_id: str, operator: Dict = Depends(get_current_operator)):
+async def trigger_post_calibration(device_id: str, request: Request, operator: Dict = Depends(get_current_operator)):
     """Schedule zero-point D0 calibration on the hardware post during next telemetry ingestion. Protected."""
     clean_id = device_id.strip().upper()
     posts = app_config.get("posts", {})
@@ -1022,7 +1027,8 @@ async def trigger_post_calibration(device_id: str, operator: Dict = Depends(get_
         username=operator["username"],
         name=operator["name"],
         action="KALIBRASI_D0",
-        detail=f"Jadwal kalibrasi D0 pos {clean_id}"
+        detail=f"Jadwal kalibrasi D0 pos {clean_id}",
+        ip=get_client_ip(request)
     )
     return {
         "ok": True,
@@ -1087,7 +1093,7 @@ async def get_settings(operator: Dict = Depends(get_current_operator)):
 
 
 @app.post("/api/v1/config/thresholds")
-async def update_thresholds(th: ThresholdsInput, operator: Dict = Depends(get_current_operator)):
+async def update_thresholds(th: ThresholdsInput, request: Request, operator: Dict = Depends(get_current_operator)):
     """Update water level and rain thresholds. Protected."""
     current = app_config.get("thresholds", {})
     if th.batas_siaga_hujan is not None:
@@ -1106,7 +1112,8 @@ async def update_thresholds(th: ThresholdsInput, operator: Dict = Depends(get_cu
         username=operator["username"],
         name=operator["name"],
         action="UBAH_AMBANG_BATAS",
-        detail=f"Waspada: {current.get('batas_waspada')}cm, Bahaya: {current.get('batas_bahaya')}cm, D0: {current.get('sensor_height_d0')}cm"
+        detail=f"Waspada: {current.get('batas_waspada')}cm, Bahaya: {current.get('batas_bahaya')}cm, D0: {current.get('sensor_height_d0')}cm",
+        ip=get_client_ip(request)
     )
 
     # Broadcast updated thresholds to UI
@@ -1119,7 +1126,7 @@ async def update_thresholds(th: ThresholdsInput, operator: Dict = Depends(get_cu
 
 
 @app.post("/api/v1/config/regenerate-key")
-async def regenerate_api_key(operator: Dict = Depends(get_current_operator)):
+async def regenerate_api_key(request: Request, operator: Dict = Depends(get_current_operator)):
     """Regenerate secret API Key for ESP32. Protected."""
     new_key = f"FLOODPING-KEY-{secrets.token_hex(16).upper()}"
     app_config["api_key"] = new_key
@@ -1129,7 +1136,8 @@ async def regenerate_api_key(operator: Dict = Depends(get_current_operator)):
         username=operator["username"],
         name=operator["name"],
         action="REGENERATE_API_KEY",
-        detail="Secret API Key diperbarui"
+        detail="Secret API Key diperbarui",
+        ip=get_client_ip(request)
     )
     return {"ok": True, "api_key": new_key}
 
@@ -1141,7 +1149,7 @@ async def get_serial_ports(operator: Dict = Depends(get_current_operator)):
 
 
 @app.post("/api/v1/serial/connect")
-async def connect_serial(port: str = Query(...), baudrate: int = 115200, operator: Dict = Depends(get_current_operator)):
+async def connect_serial(request: Request, port: str = Query(...), baudrate: int = 115200, operator: Dict = Depends(get_current_operator)):
     """Connect USB serial worker to specified COM port. Protected."""
     global serial_worker
     if serial_worker:
@@ -1165,7 +1173,8 @@ async def connect_serial(port: str = Query(...), baudrate: int = 115200, operato
         username=operator["username"],
         name=operator["name"],
         action="KONEKSI_SERIAL",
-        detail=f"Port: {port}, Baud: {baudrate}"
+        detail=f"Port: {port}, Baud: {baudrate}",
+        ip=get_client_ip(request)
     )
     return {"ok": True, "port": port, "baudrate": baudrate, "connected": True}
 

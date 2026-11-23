@@ -686,7 +686,45 @@ function getStatusBadge(status) {
   }
 }
 
-// Navigation View Switcher (Smooth Active Pill Indicator)
+// Smooth Number Rolling / Count-Up Animation
+function animateNumber(element, start, end, duration = 400, decimals = 1) {
+  if (!element) return;
+  const startVal = Number(start) || 0;
+  const endVal = Number(end) || 0;
+  if (isNaN(startVal) || isNaN(endVal) || startVal === endVal) {
+    element.textContent = endVal.toFixed(decimals);
+    element.dataset.val = endVal;
+    return;
+  }
+  const startTime = performance.now();
+  function step(currentTime) {
+    const elapsed = currentTime - startTime;
+    const progress = Math.min(elapsed / duration, 1);
+    const ease = 1 - Math.pow(1 - progress, 3); // easeOutCubic
+    const current = startVal + (endVal - startVal) * ease;
+    element.textContent = current.toFixed(decimals);
+    if (progress < 1) {
+      requestAnimationFrame(step);
+    } else {
+      element.textContent = endVal.toFixed(decimals);
+      element.dataset.val = endVal;
+    }
+  }
+  requestAnimationFrame(step);
+}
+
+// Sliding Morph Pill on Desktop Navbar
+function updateNavSlidingPill(activeBtn) {
+  const pill = document.getElementById('nav-sliding-pill');
+  if (!pill || !activeBtn) return;
+  pill.style.left = `${activeBtn.offsetLeft}px`;
+  pill.style.top = `${activeBtn.offsetTop}px`;
+  pill.style.width = `${activeBtn.offsetWidth}px`;
+  pill.style.height = `${activeBtn.offsetHeight}px`;
+  pill.style.opacity = '1';
+}
+
+// Navigation View Switcher (Smooth Active Pill Indicator & Slide-Fade Morph)
 function switchView(viewName) {
   if (viewName === 'settings' && !state.operator) {
     showToast('Akses Terbatas', 'Menu Pengaturan dikunci dan hanya dapat diakses oleh Akun Operator.', 'warning');
@@ -697,7 +735,12 @@ function switchView(viewName) {
 
   document.querySelectorAll('.app-view').forEach(el => el.classList.add('hidden'));
   const activeView = document.getElementById(`view-${viewName}`);
-  if (activeView) activeView.classList.remove('hidden');
+  if (activeView) {
+    activeView.classList.remove('hidden');
+    activeView.classList.remove('fade-morph');
+    void activeView.offsetWidth;
+    activeView.classList.add('fade-morph');
+  }
 
   // Desktop active pill classes
   const activeDesktopClasses = ['bg-cyan-500/15', 'text-cyan-400', 'border-cyan-500/30', 'shadow-sm'];
@@ -707,6 +750,7 @@ function switchView(viewName) {
   const activeMobileClasses = ['bg-cyan-500/15', 'text-cyan-400', 'border-cyan-500/30'];
   const inactiveMobileClasses = ['text-slate-400', 'border-transparent'];
 
+  let activeDesktopBtn = null;
   document.querySelectorAll('[data-nav-target]').forEach(btn => {
     const target = btn.getAttribute('data-nav-target');
     const isMobile = btn.closest('nav.md\\:hidden') !== null;
@@ -716,11 +760,16 @@ function switchView(viewName) {
     if (target === viewName) {
       inactiveClasses.forEach(c => btn.classList.remove(c));
       activeClasses.forEach(c => btn.classList.add(c));
+      if (!isMobile) activeDesktopBtn = btn;
     } else {
       activeClasses.forEach(c => btn.classList.remove(c));
       inactiveClasses.forEach(c => btn.classList.add(c));
     }
   });
+
+  if (activeDesktopBtn) {
+    updateNavSlidingPill(activeDesktopBtn);
+  }
 
   if (viewName === 'dashboard') {
     updateKpiBar();
@@ -748,7 +797,11 @@ function switchSettingsTab(tabName) {
   state.currentSettingsTab = tabName;
   document.querySelectorAll('.settings-subtab-panel').forEach(el => el.classList.add('hidden'));
   const targetPanel = document.getElementById(`settings-subtab-${tabName}`);
-  if (targetPanel) targetPanel.classList.remove('hidden');
+  if (targetPanel) {
+    targetPanel.classList.remove('hidden');
+    targetPanel.classList.add('fade-morph');
+    setTimeout(() => targetPanel.classList.remove('fade-morph'), 300);
+  }
 
   document.querySelectorAll('[data-settings-tab]').forEach(btn => {
     const t = btn.getAttribute('data-settings-tab');
@@ -771,9 +824,15 @@ function switchSettingsTab(tabName) {
   }
 }
 
-// Select Monitoring Station
+// Select Monitoring Station (with Smooth Slide-Fade Morph)
 function selectPost(deviceId) {
   state.selectedPost = deviceId;
+  const heroCard = document.getElementById('hero-station-card');
+  if (heroCard) {
+    heroCard.classList.remove('fade-morph');
+    void heroCard.offsetWidth;
+    heroCard.classList.add('fade-morph');
+  }
   updateDashboardHero();
   updateStationStrip();
   loadTelemetryChart(deviceId);
@@ -936,7 +995,7 @@ function updateDashboardHero() {
 
   if (!hasActiveData) {
     // Zero-out disconnected hardware node without active override
-    if (elWater) elWater.textContent = "0.0";
+    if (elWater) animateNumber(elWater, elWater.dataset.val || 0, 0, 350, 1);
     if (elWaterPct) elWaterPct.textContent = `0% (Node Terputus / Standby)`;
     if (elWaterBar) {
       elWaterBar.style.width = `0%`;
@@ -947,24 +1006,25 @@ function updateDashboardHero() {
       elUltrasonicBadge.innerHTML = `<i data-lucide="circle-slash" class="w-3.5 h-3.5 stroke-[1.75]"></i><span>Ultrasonik Standby / Mati</span>`;
       lucide.createIcons({ root: elUltrasonicBadge });
     }
-    if (elRain) elRain.textContent = "0";
+    if (elRain) animateNumber(elRain, elRain.dataset.val || 0, 0, 350, 0);
     if (elRainStatus) elRainStatus.textContent = 'Sensor Terputus (Standby)';
     if (elRainBar) elRainBar.style.width = '0%';
     const elRainValid = document.getElementById('metric-rain-valid');
     if (elRainValid) {
       elRainValid.className = 'text-slate-500 font-medium flex items-center space-x-1';
       elRainValid.innerHTML = '<span>— Standby</span>';
+      lucide.createIcons({ root: elRainValid });
     }
-    if (elTemp) elTemp.textContent = "0.0";
-    if (elHum) elHum.textContent = "0";
+    if (elTemp) animateNumber(elTemp, elTemp.dataset.val || 0, 0, 350, 1);
+    if (elHum) animateNumber(elHum, elHum.dataset.val || 0, 0, 350, 0);
     if (elUpdated) elUpdated.textContent = 'Terputus (>15 detik)';
   } else {
     // Live online metrics
-    const waterLevel = tData.tinggi_air !== undefined ? tData.tinggi_air : 0.0;
+    const waterLevel = tData.tinggi_air !== undefined ? Number(tData.tinggi_air) : 0.0;
     const waterPercent = Math.min(100, Math.max(0, (waterLevel / d0) * 100));
 
-    // FIX TYPO BUG: elWater.textContent must ONLY have numeric height, elWaterPct has caption
-    if (elWater) elWater.textContent = waterLevel.toFixed(1);
+    // Smooth count-up on numeric water level readout
+    if (elWater) animateNumber(elWater, elWater.dataset.val !== undefined ? elWater.dataset.val : 0, waterLevel, 450, 1);
     if (elWaterPct) elWaterPct.textContent = `${waterPercent.toFixed(0)}% dari kapasitas sensor (${d0} cm)`;
     if (elWaterBar) {
       elWaterBar.style.width = `${waterPercent}%`;
@@ -976,8 +1036,8 @@ function updateDashboardHero() {
       lucide.createIcons({ root: elUltrasonicBadge });
     }
 
-    const rainPct = tData.hujan_persen !== undefined ? tData.hujan_persen : 0.0;
-    if (elRain) elRain.textContent = rainPct.toFixed(0);
+    const rainPct = tData.hujan_persen !== undefined ? Number(tData.hujan_persen) : 0.0;
+    if (elRain) animateNumber(elRain, elRain.dataset.val !== undefined ? elRain.dataset.val : 0, rainPct, 450, 0);
     if (elRainBar) elRainBar.style.width = `${Math.min(100, Math.max(0, rainPct)).toFixed(0)}%`;
     if (elRainStatus) {
       if (rainPct > 70) elRainStatus.textContent = 'Hujan Deras';
@@ -985,21 +1045,28 @@ function updateDashboardHero() {
       else if (rainPct > 15) elRainStatus.textContent = 'Gerimis / Hujan Ringan';
       else elRainStatus.textContent = 'Tidak Ada Hujan';
     }
+
+    // Fix Bug #5: Validasi Tetesan - <20% is Kering, >=20% validated if hujan_valid
     const elRainValid = document.getElementById('metric-rain-valid');
     if (elRainValid) {
-      const isValid = tData.hujan_valid !== false;
-      if (isValid) {
-        elRainValid.className = 'text-emerald-400 font-bold flex items-center space-x-1';
-        elRainValid.innerHTML = '<i data-lucide="check" class="w-3 h-3 stroke-[2]"></i><span>Valid</span>';
+      if (rainPct < 20) {
+        elRainValid.className = 'text-slate-400 font-medium flex items-center space-x-1';
+        elRainValid.innerHTML = '<span>— Kering</span>';
       } else {
-        elRainValid.className = 'text-amber-400 font-bold flex items-center space-x-1';
-        elRainValid.innerHTML = '<i data-lucide="alert-circle" class="w-3 h-3 stroke-[2]"></i><span>Fluktuatif</span>';
+        const isValid = tData.hujan_valid !== false;
+        if (isValid) {
+          elRainValid.className = 'text-emerald-400 font-bold flex items-center space-x-1';
+          elRainValid.innerHTML = '<i data-lucide="check" class="w-3 h-3 stroke-[2]"></i><span>Tervalidasi</span>';
+        } else {
+          elRainValid.className = 'text-amber-400 font-bold flex items-center space-x-1';
+          elRainValid.innerHTML = '<i data-lucide="alert-circle" class="w-3 h-3 stroke-[2]"></i><span>Fluktuatif</span>';
+        }
       }
       lucide.createIcons({ root: elRainValid });
     }
 
-    if (elTemp) elTemp.textContent = tData.suhu !== undefined ? tData.suhu.toFixed(1) : '--';
-    if (elHum) elHum.textContent = tData.kelembapan !== undefined ? tData.kelembapan.toFixed(0) : '--';
+    if (elTemp && tData.suhu !== undefined) animateNumber(elTemp, elTemp.dataset.val !== undefined ? elTemp.dataset.val : 0, Number(tData.suhu), 450, 1);
+    if (elHum && tData.kelembapan !== undefined) animateNumber(elHum, elHum.dataset.val !== undefined ? elHum.dataset.val : 0, Number(tData.kelembapan), 450, 0);
     if (elUpdated) elUpdated.textContent = tData.timestamp || 'Menunggu data...';
   }
 
@@ -1578,7 +1645,7 @@ function updateWeatherWidget(wData) {
     elHourlyStrip.innerHTML = wData.hourly_forecast.map(slot => {
       const isHighRain = (slot.pop || 0) >= 40;
       return `
-        <div class="flex-shrink-0 flex flex-col items-center justify-between p-2.5 rounded-xl bg-slate-950/70 border border-white/10 min-w-[76px] space-y-1.5 transition-all hover:border-cyan-500/30">
+        <div class="w-full flex flex-col items-center justify-between p-2.5 rounded-xl bg-slate-950/70 border border-white/10 space-y-1.5 transition-all hover:border-cyan-500/30 hover:bg-slate-900/60">
           <span class="text-[10px] text-slate-400 font-mono font-semibold">${slot.time}</span>
           <div class="p-1 rounded-lg ${isHighRain ? 'bg-cyan-500/20 text-cyan-300' : 'bg-slate-900 text-slate-300'}">
             <i data-lucide="${slot.icon || 'cloud'}" class="w-4 h-4 stroke-[1.75]"></i>
@@ -1779,7 +1846,10 @@ async function loadTelemetryChart(deviceId, limit = null) {
     gradient.addColorStop(1, 'rgba(6, 182, 212, 0.0)');
 
     const pInfo = state.posts[deviceId] || {};
-    const maxD0 = pInfo.d0 || state.thresholds.sensor_height_d0 || 150;
+    const rawD0 = Number(pInfo.d0 || state.thresholds.sensor_height_d0 || 150);
+    // Fix Bug #3: Neat scale multiples of 20 or 30 (e.g. 150 -> 160) so top tick numbers never collide
+    const stepSize = rawD0 <= 100 ? 20 : (rawD0 <= 160 ? 20 : 30);
+    const niceMaxY = Math.ceil(rawD0 / stepSize) * stepSize;
 
     state.chart = new Chart(ctx, {
       type: 'line',
@@ -1812,22 +1882,26 @@ async function loadTelemetryChart(deviceId, limit = null) {
           },
           y: {
             min: 0,
-            max: maxD0,
+            max: niceMaxY,
             grid: { color: 'rgba(255, 255, 255, 0.08)' },
-            ticks: { color: '#94a3b8', font: { family: 'JetBrains Mono', size: 11 } }
+            ticks: {
+              stepSize: stepSize,
+              color: '#94a3b8',
+              font: { family: 'JetBrains Mono', size: 11 }
+            }
           }
         },
         plugins: {
           legend: { display: false },
           tooltip: {
-            backgroundColor: '#060911',
-            borderColor: '#06b6d4',
+            backgroundColor: 'rgba(8, 13, 26, 0.96)',
+            borderColor: 'rgba(6, 182, 212, 0.45)',
             borderWidth: 1,
-            titleColor: '#e2e8f0',
+            titleColor: '#f1f5f9',
             bodyColor: '#38bdf8',
-            titleFont: { family: 'Inter', weight: 'bold' },
-            bodyFont: { family: 'JetBrains Mono' },
-            padding: 10,
+            titleFont: { family: 'Inter', weight: 'bold', size: 12 },
+            bodyFont: { family: 'JetBrains Mono', size: 11 },
+            padding: 12,
             displayColors: false,
             callbacks: {
               title: (items) => {
@@ -1852,6 +1926,9 @@ async function loadTelemetryChart(deviceId, limit = null) {
       },
       plugins: [crosshairPlugin]
     });
+
+    // Update Mini Hydrology Trend Strip (Max, Avg, Trend)
+    updateHydrologyTrendStrip(history);
   } catch (e) {
     console.error('[Chart] Error loading history:', e);
   }
@@ -1872,6 +1949,59 @@ function appendTelemetryToChart(deviceId, reading) {
 
   state.chart.data.datasets[0].borderColor = reading.status === 'BAHAYA' ? '#ef4444' : (reading.status === 'WASPADA' ? '#f59e0b' : '#06b6d4');
   state.chart.update('none');
+
+  if (state.chart.data.datasets[0].data.length > 0) {
+    const currentPoints = state.chart.data.datasets[0].data.map(val => ({ tinggi_air: val }));
+    updateHydrologyTrendStrip(currentPoints);
+  }
+}
+
+// Mini Strip Statistik & Laju Tren Hidrologi
+function updateHydrologyTrendStrip(history) {
+  const elMax = document.getElementById('chart-stat-max');
+  const elAvg = document.getElementById('chart-stat-avg');
+  const elTrend = document.getElementById('chart-stat-trend');
+  const elTrendIcon = document.getElementById('chart-stat-trend-icon');
+  const elTrendText = document.getElementById('chart-stat-trend-text');
+  if (!elMax || !elAvg || !elTrend) return;
+
+  if (!history || history.length === 0) {
+    elMax.textContent = 'Puncak: -- cm';
+    elAvg.textContent = 'Rerata: -- cm';
+    if (elTrendText) elTrendText.textContent = 'Stabil';
+    if (elTrendIcon) elTrendIcon.textContent = '→';
+    elTrend.className = 'px-2 py-0.5 rounded-md bg-slate-950/80 border border-white/10 text-emerald-400 font-bold tabular-nums flex items-center space-x-0.5';
+    return;
+  }
+
+  const validVals = history.map(h => Number(h.tinggi_air)).filter(v => !isNaN(v));
+  if (validVals.length === 0) return;
+
+  const maxVal = Math.max(...validVals);
+  const avgVal = validVals.reduce((acc, v) => acc + v, 0) / validVals.length;
+
+  elMax.textContent = `Puncak: ${maxVal.toFixed(1)} cm`;
+  elAvg.textContent = `Rerata: ${avgVal.toFixed(1)} cm`;
+
+  // Compare earliest reading to latest reading in the window
+  const firstVal = validVals[0];
+  const lastVal = validVals[validVals.length - 1];
+  const delta = lastVal - firstVal;
+
+  if (delta >= 1.5) {
+    if (elTrendIcon) elTrendIcon.textContent = '↗';
+    if (elTrendText) elTrendText.textContent = `Naik (+${delta.toFixed(1)} cm)`;
+    elTrend.className = 'px-2 py-0.5 rounded-md bg-amber-950/40 border border-amber-500/30 text-amber-400 font-bold tabular-nums flex items-center space-x-0.5';
+  } else if (delta <= -1.5) {
+    if (elTrendIcon) elTrendIcon.textContent = '↘';
+    if (elTrendText) elTrendText.textContent = `Surut (${delta.toFixed(1)} cm)`;
+    elTrend.className = 'px-2 py-0.5 rounded-md bg-cyan-950/40 border border-cyan-500/30 text-cyan-300 font-bold tabular-nums flex items-center space-x-0.5';
+  } else {
+    if (elTrendIcon) elTrendIcon.textContent = '→';
+    const sign = delta > 0 ? `+${delta.toFixed(1)}` : (delta < 0 ? `${delta.toFixed(1)}` : '0.0');
+    if (elTrendText) elTrendText.textContent = `Stabil (${sign} cm)`;
+    elTrend.className = 'px-2 py-0.5 rounded-md bg-slate-950/80 border border-white/10 text-emerald-400 font-bold tabular-nums flex items-center space-x-0.5';
+  }
 }
 
 // WebSocket Status Indicator Sync
@@ -2156,37 +2286,53 @@ async function renderPostsList() {
   }
 }
 
-// Fetch and Render Log Panel
+// Fetch and Render Log Panel (Desktop Table + Mobile Cards)
 async function fetchLogs() {
   const container = document.getElementById('log-table-body');
-  if (!container) return;
+  const mobileContainer = document.getElementById('log-mobile-cards');
+  if (!container && !mobileContainer) return;
 
   const filterDevice = document.getElementById('log-filter-device')?.value || '';
   const filterStatus = document.getElementById('log-filter-status')?.value || '';
 
   let url = `/api/v1/logs?limit=80`;
-  if (filterDevice) url += `&device_id=${filterDevice}`;
-  if (filterStatus) url += `&status=${filterStatus}`;
+  if (filterDevice) url += `&device_id=${encodeURIComponent(filterDevice)}`;
+  if (filterStatus) url += `&status=${encodeURIComponent(filterStatus)}`;
 
   try {
     const resp = await fetch(url);
     const logs = await resp.json();
 
     if (!logs || logs.length === 0) {
-      container.innerHTML = `<tr><td colspan="6" class="p-4 text-center text-slate-500">Belum ada riwayat telemetri.</td></tr>`;
+      if (container) {
+        container.innerHTML = `<tr><td colspan="6" class="p-4 text-center text-slate-500 font-sans text-xs">Belum ada riwayat telemetri.</td></tr>`;
+      }
+      if (mobileContainer) {
+        mobileContainer.innerHTML = `<div class="p-6 text-center text-slate-500 font-sans text-xs rounded-xl bg-slate-950/40 border border-white/5">Belum ada riwayat telemetri.</div>`;
+      }
       return;
     }
 
-    let html = '';
+    let tableHtml = '';
+    let mobileHtml = '';
+
     logs.forEach(l => {
       const badge = getStatusBadge(l.status);
-      html += `
+      const devId = escapeHtml(l.device_id || '--');
+      const timeStr = escapeHtml(l.timestamp || '--');
+      const waterVal = l.tinggi_air !== null && l.tinggi_air !== undefined ? l.tinggi_air.toFixed(1) : '--';
+      const rainVal = l.hujan_persen !== null && l.hujan_persen !== undefined ? l.hujan_persen.toFixed(0) : '--';
+      const tempVal = l.suhu !== null && l.suhu !== undefined ? l.suhu.toFixed(1) : '--';
+      const humVal = l.kelembapan !== null && l.kelembapan !== undefined ? l.kelembapan.toFixed(0) : '--';
+
+      // Desktop table row
+      tableHtml += `
         <tr class="border-b border-white/5 hover:bg-slate-800/40 text-xs transition-colors">
-          <td class="p-3.5 font-mono text-slate-400 tabular-nums">${l.timestamp || '--'}</td>
-          <td class="p-3.5 font-bold text-slate-200">${l.device_id}</td>
-          <td class="p-3.5 font-mono font-bold text-cyan-400 tabular-nums">${l.tinggi_air !== null ? l.tinggi_air.toFixed(1) : '--'} cm</td>
-          <td class="p-3.5 font-mono text-blue-400 tabular-nums">${l.hujan_persen !== null ? l.hujan_persen.toFixed(0) : '--'}%</td>
-          <td class="p-3.5 text-slate-300 tabular-nums">${l.suhu !== null ? l.suhu.toFixed(1) : '--'}°C / ${l.kelembapan !== null ? l.kelembapan.toFixed(0) : '--'}%</td>
+          <td class="p-3.5 font-mono text-slate-400 tabular-nums">${timeStr}</td>
+          <td class="p-3.5 font-bold text-slate-200">${devId}</td>
+          <td class="p-3.5 font-mono font-bold text-cyan-400 tabular-nums">${waterVal} cm</td>
+          <td class="p-3.5 font-mono text-blue-400 tabular-nums">${rainVal}%</td>
+          <td class="p-3.5 text-slate-300 tabular-nums">${tempVal}°C / ${humVal}%</td>
           <td class="p-3.5">
             <span class="inline-flex items-center space-x-1 px-2.5 py-0.5 rounded-full text-[10px] font-black ${badge.badgeBg} border">
               <i data-lucide="${badge.icon}" class="w-3 h-3 stroke-[2]"></i>
@@ -2195,10 +2341,46 @@ async function fetchLogs() {
           </td>
         </tr>
       `;
+
+      // Mobile Card
+      mobileHtml += `
+        <div class="p-3.5 rounded-xl bg-slate-900/70 border border-white/5 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center space-x-2">
+              <span class="font-bold text-xs text-white font-mono">${devId}</span>
+              <span class="text-[10px] text-slate-400 font-mono tabular-nums">${timeStr}</span>
+            </div>
+            <span class="inline-flex items-center space-x-1 px-2 py-0.5 rounded-full text-[9px] font-black ${badge.badgeBg} border shrink-0">
+              <i data-lucide="${badge.icon}" class="w-2.5 h-2.5 stroke-[2]"></i>
+              <span>${badge.text}</span>
+            </span>
+          </div>
+          <div class="grid grid-cols-3 gap-2 pt-1 border-t border-white/5 text-[11px]">
+            <div>
+              <span class="text-[9px] text-slate-500 block uppercase font-bold">Air</span>
+              <span class="font-mono font-bold text-cyan-400 tabular-nums">${waterVal} cm</span>
+            </div>
+            <div>
+              <span class="text-[9px] text-slate-500 block uppercase font-bold">Hujan</span>
+              <span class="font-mono font-bold text-blue-400 tabular-nums">${rainVal}%</span>
+            </div>
+            <div>
+              <span class="text-[9px] text-slate-500 block uppercase font-bold">Suhu / RH</span>
+              <span class="font-mono text-slate-300 tabular-nums">${tempVal}°C / ${humVal}%</span>
+            </div>
+          </div>
+        </div>
+      `;
     });
 
-    container.innerHTML = html;
-    lucide.createIcons({ root: container });
+    if (container) {
+      container.innerHTML = tableHtml;
+      lucide.createIcons({ root: container });
+    }
+    if (mobileContainer) {
+      mobileContainer.innerHTML = mobileHtml;
+      lucide.createIcons({ root: mobileContainer });
+    }
   } catch (e) {
     console.error('[Logs] Error:', e);
   }
@@ -3384,6 +3566,320 @@ function updatePushSubscriptionUI(isSubscribed, label) {
   }
 }
 
+// ==========================================
+// QUICK COMMAND PALETTE CONTROLLER (Ctrl + K)
+// ==========================================
+
+const COMMAND_REGISTRY = [
+  // Navigation
+  {
+    id: 'nav-dashboard',
+    title: 'Buka Dashboard',
+    subtitle: 'Lihat telemetri live, grafik & ringkasan hidrologi',
+    icon: 'layout-dashboard',
+    category: 'Navigasi',
+    action: () => switchView('dashboard')
+  },
+  {
+    id: 'nav-posts',
+    title: 'Daftar Pos Terdaftar',
+    subtitle: 'Pantau seluruh stasiun sensor & status jaringan',
+    icon: 'radio-tower',
+    category: 'Navigasi',
+    action: () => switchView('posts')
+  },
+  {
+    id: 'nav-log',
+    title: 'Log & Riwayat Telemetri',
+    subtitle: 'Tabel dan kartu rekaman data historis',
+    icon: 'table',
+    category: 'Navigasi',
+    action: () => switchView('log')
+  },
+  {
+    id: 'nav-settings',
+    title: 'Buka Pengaturan',
+    subtitle: 'Kelola pos, sensor, kalibrasi D0 & audit log',
+    icon: 'sliders',
+    category: 'Navigasi',
+    action: () => switchView('settings')
+  },
+  // Quick Stations
+  {
+    id: 'pos-1',
+    title: 'Pilih Pos 1 — Witana Harja',
+    subtitle: 'POS-01 • Pamulang Barat (Sensor Hardware)',
+    icon: 'radio',
+    category: 'Stasiun',
+    action: () => { switchView('dashboard'); selectPost('POS-01'); }
+  },
+  {
+    id: 'pos-2',
+    title: 'Pilih Pos 2 — Kampus Pusat',
+    subtitle: 'POS-02 • Pamulang Barat (Stasiun Pendukung)',
+    icon: 'radio',
+    category: 'Stasiun',
+    action: () => { switchView('dashboard'); selectPost('POS-02'); }
+  },
+  {
+    id: 'pos-3',
+    title: 'Pilih Pos 3 — Buaran / Viktor',
+    subtitle: 'POS-03 • Hilir Drainase Pamulang',
+    icon: 'radio',
+    category: 'Stasiun',
+    action: () => { switchView('dashboard'); selectPost('POS-03'); }
+  },
+  // Actions & Controls
+  {
+    id: 'act-csv',
+    title: 'Download CSV Telemetri',
+    subtitle: 'Ekspor rekaman data telemetri format spreadsheet',
+    icon: 'download',
+    category: 'Aksi',
+    action: () => downloadCsv()
+  },
+  {
+    id: 'act-test-push',
+    title: 'Tes Notifikasi Web Push',
+    subtitle: 'Kirim broadcast notifikasi uji coba ke browser',
+    icon: 'bell-ring',
+    category: 'Aksi',
+    action: () => sendTestPush()
+  },
+  {
+    id: 'act-simulate-alarm',
+    title: 'Uji Peringatan Bahaya (Alarm)',
+    subtitle: 'Tampilkan overlay darurat visual status BAHAYA',
+    icon: 'siren',
+    category: 'Aksi',
+    action: () => triggerEmergencyOverlay(true)
+  },
+  {
+    id: 'act-toggle-map',
+    title: 'Ganti Tampilan Peta Radar / Satelit',
+    subtitle: 'Beralih antara peta gelap dan citra satelit Esri',
+    icon: 'map',
+    category: 'Tampilan',
+    action: () => {
+      const mode = (state.mapTileMode === 'satellite') ? 'dark' : 'satellite';
+      setMapTileMode(mode);
+    }
+  },
+  {
+    id: 'act-login',
+    title: 'Buka Modal Login Operator',
+    subtitle: 'Masuk dengan kredensial untuk membuka fitur operator',
+    icon: 'lock',
+    category: 'Keamanan',
+    action: () => openLoginModal()
+  },
+  {
+    id: 'act-web-serial',
+    title: 'Buka Web Serial Monitor',
+    subtitle: 'Hubungkan ESP32 langsung via USB di browser Chrome/Edge',
+    icon: 'cpu',
+    category: 'Hardware',
+    action: () => {
+      switchView('settings');
+      switchSettingsTab('serial');
+    }
+  }
+];
+
+let cmdPaletteSelectedIndex = 0;
+let filteredCommands = [];
+
+function openCommandPalette() {
+  const modal = document.getElementById('command-palette-modal');
+  const input = document.getElementById('cmd-palette-input');
+  if (!modal) return;
+  modal.classList.remove('hidden');
+  cmdPaletteSelectedIndex = 0;
+  if (input) {
+    input.value = '';
+    renderCommandPaletteList('');
+    setTimeout(() => input.focus(), 50);
+  } else {
+    renderCommandPaletteList('');
+  }
+}
+
+function closeCommandPalette() {
+  const modal = document.getElementById('command-palette-modal');
+  if (!modal) return;
+  modal.classList.add('hidden');
+}
+
+function toggleCommandPalette() {
+  const modal = document.getElementById('command-palette-modal');
+  if (!modal) return;
+  if (modal.classList.contains('hidden')) {
+    openCommandPalette();
+  } else {
+    closeCommandPalette();
+  }
+}
+
+function handleCommandPaletteBackdrop(event) {
+  if (event.target.id === 'command-palette-modal') {
+    closeCommandPalette();
+  }
+}
+
+function renderCommandPaletteList(query = '') {
+  const listContainer = document.getElementById('cmd-palette-list');
+  if (!listContainer) return;
+
+  const q = (query || '').toLowerCase().trim();
+  filteredCommands = COMMAND_REGISTRY.filter(cmd => {
+    if (!q) return true;
+    return cmd.title.toLowerCase().includes(q) ||
+           cmd.subtitle.toLowerCase().includes(q) ||
+           cmd.category.toLowerCase().includes(q);
+  });
+
+  if (filteredCommands.length === 0) {
+    listContainer.innerHTML = `
+      <div class="p-6 text-center text-slate-500 text-xs">
+        Tidak ada perintah yang sesuai dengan "<strong>${escapeHtml(query)}</strong>".
+      </div>
+    `;
+    return;
+  }
+
+  if (cmdPaletteSelectedIndex >= filteredCommands.length) {
+    cmdPaletteSelectedIndex = 0;
+  }
+
+  let html = '';
+  filteredCommands.forEach((cmd, idx) => {
+    const isSelected = idx === cmdPaletteSelectedIndex;
+    html += `
+      <div onclick="executeCommand(${idx})" 
+           class="flex items-center justify-between p-3 rounded-xl cursor-pointer transition-all ${isSelected ? 'bg-cyan-500/20 border border-cyan-500/40 text-white' : 'hover:bg-slate-800/50 text-slate-300 border border-transparent'}">
+        <div class="flex items-center space-x-3 min-w-0">
+          <div class="p-2 rounded-lg ${isSelected ? 'bg-cyan-500/30 text-cyan-300' : 'bg-slate-900 text-slate-400'} shrink-0">
+            <i data-lucide="${cmd.icon}" class="w-4 h-4 stroke-[1.75]"></i>
+          </div>
+          <div class="min-w-0">
+            <div class="text-xs font-bold truncate flex items-center space-x-2">
+              <span>${escapeHtml(cmd.title)}</span>
+              <span class="text-[9px] font-mono px-1.5 py-0.5 rounded ${isSelected ? 'bg-cyan-500/30 text-cyan-200' : 'bg-slate-800 text-slate-500'}">${escapeHtml(cmd.category)}</span>
+            </div>
+            <div class="text-[11px] text-slate-400 truncate">${escapeHtml(cmd.subtitle)}</div>
+          </div>
+        </div>
+        <kbd class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-900 border border-white/10 text-slate-500 shrink-0 hidden sm:inline-block">ENTER</kbd>
+      </div>
+    `;
+  });
+
+  listContainer.innerHTML = html;
+  lucide.createIcons({ root: listContainer });
+}
+
+function executeCommand(index) {
+  if (index >= 0 && index < filteredCommands.length) {
+    const cmd = filteredCommands[index];
+    closeCommandPalette();
+    try {
+      cmd.action();
+    } catch (e) {
+      console.error('[CommandPalette] Error executing command:', e);
+    }
+  }
+}
+
+function initCommandPaletteListeners() {
+  const input = document.getElementById('cmd-palette-input');
+  if (input) {
+    input.addEventListener('input', (e) => {
+      cmdPaletteSelectedIndex = 0;
+      renderCommandPaletteList(e.target.value);
+    });
+
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        if (filteredCommands.length > 0) {
+          cmdPaletteSelectedIndex = (cmdPaletteSelectedIndex + 1) % filteredCommands.length;
+          renderCommandPaletteList(input.value);
+        }
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        if (filteredCommands.length > 0) {
+          cmdPaletteSelectedIndex = (cmdPaletteSelectedIndex - 1 + filteredCommands.length) % filteredCommands.length;
+          renderCommandPaletteList(input.value);
+        }
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        executeCommand(cmdPaletteSelectedIndex);
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        closeCommandPalette();
+      }
+    });
+  }
+
+  // Global Keyboard Shortcuts (Ctrl + K / Cmd + K, Esc)
+  window.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && (e.key === 'k' || e.key === 'K')) {
+      e.preventDefault();
+      toggleCommandPalette();
+    } else if (e.key === 'Escape') {
+      const modal = document.getElementById('command-palette-modal');
+      if (modal && !modal.classList.contains('hidden')) {
+        closeCommandPalette();
+      }
+    }
+  });
+}
+
+// Reading Progress Hairline Bar
+function initScrollProgressBar() {
+  const bar = document.getElementById('scroll-progress-bar');
+  if (!bar) return;
+  const updateBar = () => {
+    const scrollTop = window.scrollY || document.documentElement.scrollTop;
+    const docHeight = document.documentElement.scrollHeight - document.documentElement.clientHeight;
+    if (docHeight > 0) {
+      const pct = Math.min(100, Math.max(0, (scrollTop / docHeight) * 100));
+      bar.style.width = `${pct}%`;
+    }
+  };
+  window.addEventListener('scroll', updateBar, { passive: true });
+  updateBar();
+}
+
+// Bidirectional Scroll Reveal (Runs forward on scroll down and reverse on scroll up past element)
+function initScrollReveal() {
+  const elements = document.querySelectorAll('.reveal-on-scroll');
+  if (!elements || elements.length === 0) return;
+
+  if (!('IntersectionObserver' in window)) {
+    elements.forEach(el => el.classList.add('is-revealed'));
+    return;
+  }
+
+  const observer = new IntersectionObserver((entries) => {
+    entries.forEach(entry => {
+      if (entry.isIntersecting) {
+        entry.target.classList.add('is-revealed');
+      } else {
+        const rect = entry.target.getBoundingClientRect();
+        if (rect.top > (window.innerHeight || document.documentElement.clientHeight)) {
+          entry.target.classList.remove('is-revealed');
+        }
+      }
+    });
+  }, {
+    rootMargin: '0px 0px -40px 0px',
+    threshold: 0.08
+  });
+
+  elements.forEach(el => observer.observe(el));
+}
+
 // Window Load Bootstrap
 window.addEventListener('DOMContentLoaded', () => {
   // Check active operator auth session on load
@@ -3409,12 +3905,24 @@ window.addEventListener('DOMContentLoaded', () => {
   // Explicitly activate dashboard active pill styling on load
   switchView('dashboard');
 
+  // Initialize Reading Progress & Scroll Reveal
+  initScrollProgressBar();
+  initScrollReveal();
+
+  // Initialize Quick Command Palette
+  initCommandPaletteListeners();
+
   // Initialize Station Radar Map
   initOrUpdateStationMap();
 
   window.addEventListener('resize', () => {
     if (window.floodMap) {
       window.floodMap.invalidateSize();
+    }
+    const activeDesktopBtn = document.querySelector('#desktop-navbar [data-nav-target].nav-active-pill') ||
+                             document.querySelector(`#desktop-navbar [data-nav-target="${state.currentView}"]`);
+    if (activeDesktopBtn) {
+      updateNavSlidingPill(activeDesktopBtn);
     }
   });
 

@@ -31,7 +31,8 @@ const state = {
   isPushSubscribed: false,
   pushSubscription: null,
   stationHistory: {},
-  currentLogs: []
+  currentLogs: [],
+  perfMode: 'ultra'
 };
 
 // ==========================================
@@ -724,7 +725,7 @@ function animateNumber(element, start, end, duration = 400, decimals = 1) {
   requestAnimationFrame(step);
 }
 
-// Sliding Morph Pill on Desktop Navbar
+// Sliding Morph Pill on Desktop Navbar (GPU Transform 120Hz/144Hz Sub-pixel Smooth)
 function updateNavSlidingPill(activeBtn) {
   const pill = document.getElementById('nav-sliding-pill');
   if (!pill || !activeBtn) return;
@@ -734,8 +735,7 @@ function updateNavSlidingPill(activeBtn) {
     }, 50);
     return;
   }
-  pill.style.left = `${activeBtn.offsetLeft}px`;
-  pill.style.top = `${activeBtn.offsetTop}px`;
+  pill.style.transform = `translate3d(${activeBtn.offsetLeft}px, ${activeBtn.offsetTop}px, 0)`;
   pill.style.width = `${activeBtn.offsetWidth}px`;
   pill.style.height = `${activeBtn.offsetHeight}px`;
   pill.style.opacity = '1';
@@ -743,7 +743,7 @@ function updateNavSlidingPill(activeBtn) {
 
 // Sliding Morph Pill on Settings Sub-Tabs
 function updateSettingsSlidingPill(activeBtn) {
-  const pill = document.getElementById('settings-sliding-pill');
+  const pill = document.getElementById('settings-sliding-pill') || document.getElementById('subtab-sliding-pill');
   if (!pill || !activeBtn) return;
   if (activeBtn.offsetWidth === 0) {
     setTimeout(() => {
@@ -751,8 +751,7 @@ function updateSettingsSlidingPill(activeBtn) {
     }, 50);
     return;
   }
-  pill.style.left = `${activeBtn.offsetLeft}px`;
-  pill.style.top = `${activeBtn.offsetTop}px`;
+  pill.style.transform = `translate3d(${activeBtn.offsetLeft}px, ${activeBtn.offsetTop}px, 0)`;
   pill.style.width = `${activeBtn.offsetWidth}px`;
   pill.style.height = `${activeBtn.offsetHeight}px`;
   pill.style.opacity = '1';
@@ -787,6 +786,15 @@ function triggerCardAssembly(target) {
     }
   }
   if (!cards || cards.length === 0) return;
+
+  // In lite mode, skip assembly keyframes to save 100% CPU/GPU and render instantly
+  if (state.perfMode === 'lite') {
+    cards.forEach(card => {
+      card.classList.remove('card-assemble');
+      card.style.removeProperty('--assemble-idx');
+    });
+    return;
+  }
 
   const maxCards = Math.min(cards.length, 10);
   for (let i = 0; i < maxCards; i++) {
@@ -2054,7 +2062,7 @@ async function loadTelemetryChart(deviceId, limit = null) {
       options: {
         responsive: true,
         maintainAspectRatio: false,
-        animation: { duration: 300 },
+        animation: state.perfMode === 'lite' ? false : (state.perfMode === 'balanced' ? { duration: 250 } : { duration: 550, easing: 'easeOutCubic' }),
         interaction: {
           mode: 'index',
           intersect: false
@@ -4389,6 +4397,9 @@ function dismissPreloader() {
 // Liquid Water Ripple Effect on Click (Apple Liquid Glass Water Aesthetics)
 function initWaterRippleEffect() {
   document.addEventListener('click', (e) => {
+    // Disable in lite or balanced mode to eliminate GPU strain
+    if (state.perfMode === 'lite' || state.perfMode === 'balanced') return;
+
     const target = e.target.closest('.glass-card, button, .pos-card-clickable, .tactile-btn');
     if (!target) return;
 
@@ -4429,6 +4440,16 @@ function initScrollReveal() {
   const elements = document.querySelectorAll('.reveal-on-scroll');
   if (!elements || elements.length === 0) return;
 
+  // In lite mode or reduced motion, immediately show all elements without transitions
+  if (state.perfMode === 'lite' || !('IntersectionObserver' in window) || (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)) {
+    elements.forEach(el => el.classList.add('is-revealed'));
+    return;
+  }
+
+  const isMobile = window.innerWidth < 768;
+  const isBalanced = state.perfMode === 'balanced';
+  const oneWayReveal = isMobile || isBalanced;
+
   // Stagger siblings automatically if not manually assigned
   elements.forEach(el => {
     if (!el.style.getPropertyValue('--stagger-index')) {
@@ -4443,32 +4464,238 @@ function initScrollReveal() {
     }
   });
 
-  if (!('IntersectionObserver' in window) || (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)) {
-    elements.forEach(el => el.classList.add('is-revealed'));
-    return;
+  if (scrollRevealObserver) {
+    try { scrollRevealObserver.disconnect(); } catch (e) {}
+    scrollRevealObserver = null;
   }
 
-  if (!scrollRevealObserver) {
-    scrollRevealObserver = new IntersectionObserver((entries) => {
-      entries.forEach(entry => {
-        if (entry.isIntersecting) {
-          entry.target.classList.add('is-revealed');
-        } else {
-          const rect = entry.target.getBoundingClientRect();
-          const vh = window.innerHeight || document.documentElement.clientHeight;
-          if (rect.top > vh || rect.bottom < 0) {
-            entry.target.classList.remove('is-revealed');
-          }
+  scrollRevealObserver = new IntersectionObserver((entries) => {
+    entries.forEach(entry => {
+      if (entry.isIntersecting) {
+        entry.target.classList.add('is-revealed');
+        if (oneWayReveal) {
+          scrollRevealObserver.unobserve(entry.target);
         }
-      });
-    }, {
-      rootMargin: '0px 0px -30px 0px',
-      threshold: 0.05
+      } else if (!oneWayReveal) {
+        const rect = entry.target.getBoundingClientRect();
+        const vh = window.innerHeight || document.documentElement.clientHeight;
+        if (rect.top > vh || rect.bottom < 0) {
+          entry.target.classList.remove('is-revealed');
+        }
+      }
     });
+  }, {
+    rootMargin: '0px 0px -30px 0px',
+    threshold: 0.05
+  });
+
+  elements.forEach(el => {
+    if (oneWayReveal && el.classList.contains('is-revealed')) {
+      // Already revealed, keep it visible
+    } else {
+      scrollRevealObserver.observe(el);
+    }
+  });
+}
+
+// ==========================================
+// 3-TIER GRAPHICS & PERFORMANCE MODE SYSTEM
+// ==========================================
+
+function detectOptimalGraphicsMode() {
+  try {
+    const isMobile = window.innerWidth < 768 || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+    const cores = navigator.hardwareConcurrency || 4;
+    const memory = navigator.deviceMemory || 4; // in GB
+
+    // Low spec device or battery saver
+    if (cores <= 2 || memory <= 2) {
+      return 'lite';
+    }
+    // Mobile or mid-spec device: balanced is best (0% mobile blur glitch)
+    if (isMobile || cores <= 4 || memory <= 4) {
+      return 'balanced';
+    }
+    // High spec desktop
+    return 'ultra';
+  } catch (e) {
+    return 'ultra';
+  }
+}
+
+function getStoredGraphicsMode() {
+  const saved = localStorage.getItem('fp_perf_mode');
+  if (saved && ['ultra', 'balanced', 'lite'].includes(saved)) {
+    return saved;
+  }
+  return detectOptimalGraphicsMode();
+}
+
+function togglePerfMenu(forceClose = false) {
+  const dropdown = document.getElementById('header-perf-dropdown');
+  if (!dropdown) return;
+  if (forceClose || !dropdown.classList.contains('hidden')) {
+    dropdown.classList.add('hidden');
+  } else {
+    dropdown.classList.remove('hidden');
+  }
+}
+
+function setGraphicsMode(mode, showNotification = true) {
+  if (!['ultra', 'balanced', 'lite'].includes(mode)) {
+    mode = 'ultra';
   }
 
-  elements.forEach(el => scrollRevealObserver.observe(el));
+  state.perfMode = mode;
+  document.body.dataset.perfMode = mode;
+  localStorage.setItem('fp_perf_mode', mode);
+
+  // Close header dropdown if open
+  togglePerfMenu(true);
+
+  // 1. Update Header UI
+  const headerLabel = document.getElementById('header-perf-label');
+  const headerIcon = document.getElementById('header-perf-icon');
+  if (headerLabel) {
+    headerLabel.textContent = mode === 'ultra' ? 'Ultra 120Hz' : mode === 'balanced' ? 'Seimbang 60Hz' : 'Hemat / Kentang';
+  }
+  if (headerIcon) {
+    const iconName = mode === 'ultra' ? 'sparkles' : mode === 'balanced' ? 'gauge' : 'zap-off';
+    const iconColor = mode === 'ultra' ? 'text-cyan-400' : mode === 'balanced' ? 'text-emerald-400' : 'text-amber-400';
+    headerIcon.setAttribute('data-lucide', iconName);
+    headerIcon.setAttribute('class', `w-3.5 h-3.5 ${iconColor} stroke-[1.75]`);
+  }
+
+  // Update Header Dropdown active state & checkmarks
+  document.querySelectorAll('[data-perf-opt]').forEach(btn => {
+    const opt = btn.getAttribute('data-perf-opt');
+    const check = btn.querySelector('.perf-check');
+    const isSelected = opt === mode;
+    if (check) {
+      check.classList.toggle('hidden', !isSelected);
+    }
+    if (isSelected) {
+      btn.classList.add('bg-white/10', 'text-white', 'font-bold');
+      btn.classList.remove('text-slate-300');
+    } else {
+      btn.classList.remove('bg-white/10', 'text-white', 'font-bold');
+      btn.classList.add('text-slate-300');
+    }
+  });
+
+  // 2. Update Drawer UI
+  const drawerIcon = document.getElementById('drawer-perf-icon');
+  const drawerBadge = document.getElementById('drawer-perf-badge');
+  if (drawerIcon) {
+    const iconName = mode === 'ultra' ? 'sparkles' : mode === 'balanced' ? 'gauge' : 'zap-off';
+    const iconColor = mode === 'ultra' ? 'text-cyan-400' : mode === 'balanced' ? 'text-emerald-400' : 'text-amber-400';
+    drawerIcon.setAttribute('data-lucide', iconName);
+    drawerIcon.setAttribute('class', `w-3.5 h-3.5 ${iconColor}`);
+  }
+  if (drawerBadge) {
+    drawerBadge.textContent = mode === 'ultra' ? 'Ultra' : mode === 'balanced' ? '60Hz' : 'Hemat';
+    drawerBadge.className = `text-[10px] px-2 py-0.5 rounded-full font-mono font-bold border ${
+      mode === 'ultra' ? 'bg-cyan-500/15 text-cyan-300 border-cyan-500/30' :
+      mode === 'balanced' ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30' :
+      'bg-amber-500/15 text-amber-300 border-amber-500/30'
+    }`;
+  }
+
+  document.querySelectorAll('[data-perf-drawer]').forEach(btn => {
+    const opt = btn.getAttribute('data-perf-drawer');
+    const isSelected = opt === mode;
+    if (isSelected) {
+      btn.className = `py-1.5 rounded-lg text-center transition-all font-bold ${
+        mode === 'ultra' ? 'bg-cyan-500/20 text-cyan-300 shadow-sm' :
+        mode === 'balanced' ? 'bg-emerald-500/20 text-emerald-300 shadow-sm' :
+        'bg-amber-500/20 text-amber-300 shadow-sm'
+      }`;
+    } else {
+      btn.className = 'py-1.5 rounded-lg text-center transition-all text-slate-400 hover:text-slate-200';
+    }
+  });
+
+  // 3. Update Settings Tab UI
+  const settingsStatus = document.getElementById('settings-perf-status');
+  if (settingsStatus) {
+    settingsStatus.textContent = mode === 'ultra' ? 'Ultra (120Hz)' : mode === 'balanced' ? 'Seimbang (60Hz)' : 'Hemat / Kentang';
+    settingsStatus.className = `px-2.5 py-1 rounded-full text-xs font-bold font-mono border self-start sm:self-auto ${
+      mode === 'ultra' ? 'bg-cyan-500/20 text-cyan-300 border-cyan-500/30' :
+      mode === 'balanced' ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30' :
+      'bg-amber-500/20 text-amber-300 border-amber-500/30'
+    }`;
+  }
+
+  document.querySelectorAll('[data-perf-setting]').forEach(card => {
+    const opt = card.getAttribute('data-perf-setting');
+    const indicator = card.querySelector('.perf-active-indicator');
+    const isSelected = opt === mode;
+    if (indicator) {
+      indicator.classList.toggle('hidden', !isSelected);
+    }
+    if (isSelected) {
+      card.classList.remove('border-white/10', 'bg-slate-950/60');
+      if (mode === 'ultra') {
+        card.classList.add('border-cyan-500/50', 'bg-cyan-950/30', 'shadow-[0_0_20px_rgba(6,182,212,0.18)]');
+      } else if (mode === 'balanced') {
+        card.classList.add('border-emerald-500/50', 'bg-emerald-950/30', 'shadow-[0_0_20px_rgba(16,185,129,0.18)]');
+      } else {
+        card.classList.add('border-amber-500/50', 'bg-amber-950/30', 'shadow-[0_0_20px_rgba(245,158,11,0.18)]');
+      }
+    } else {
+      card.classList.remove(
+        'border-cyan-500/50', 'bg-cyan-950/30', 'shadow-[0_0_20px_rgba(6,182,212,0.18)]',
+        'border-emerald-500/50', 'bg-emerald-950/30', 'shadow-[0_0_20px_rgba(16,185,129,0.18)]',
+        'border-amber-500/50', 'bg-amber-950/30', 'shadow-[0_0_20px_rgba(245,158,11,0.18)]'
+      );
+      card.classList.add('border-white/10', 'bg-slate-950/60');
+    }
+  });
+
+  // Chart animation adjustment based on tier
+  if (state.chart) {
+    if (mode === 'lite') {
+      state.chart.options.animation = false;
+      state.chart.update('none');
+    } else if (mode === 'balanced') {
+      state.chart.options.animation = { duration: 250, easing: 'easeOutQuad' };
+      state.chart.update();
+    } else {
+      state.chart.options.animation = { duration: 550, easing: 'easeOutCubic' };
+      state.chart.update();
+    }
+  }
+
+  // Preloader instant dismissal in lite mode
+  if (mode === 'lite') {
+    dismissPreloader();
+  }
+
+  // Refresh scroll reveal
+  initScrollReveal();
+
+  // Re-render Lucide icons for replaced elements
+  if (window.lucide && typeof window.lucide.createIcons === 'function') {
+    window.lucide.createIcons();
+  }
+
+  if (showNotification) {
+    const titles = {
+      ultra: 'Mode Ultra (120Hz) Aktif',
+      balanced: 'Mode Seimbang (60Hz) Aktif',
+      lite: 'Mode Hemat / Kentang Aktif'
+    };
+    const messages = {
+      ultra: 'Visual Liquid Glass penuh, pendaran air & animasi 120fps.',
+      balanced: 'Optimal untuk HP: latar statis, 0% glitch, hemat daya.',
+      lite: 'Animasi & blur dinonaktifkan untuk efisiensi baterai & CPU maksimal.'
+    };
+    showToast(titles[mode], messages[mode], mode === 'lite' ? 'warning' : 'success', 3200);
+  }
 }
+
+window.setGraphicsMode = setGraphicsMode;
+window.togglePerfMenu = togglePerfMenu;
 
 // Window Load Bootstrap
 window.addEventListener('DOMContentLoaded', () => {
@@ -4477,6 +4704,7 @@ window.addEventListener('DOMContentLoaded', () => {
 
   // 2026 Liquid Glass Cursor Spotlight Tracker
   document.addEventListener('mousemove', (e) => {
+    if (state.perfMode === 'lite') return;
     const card = e.target.closest('.glass-card');
     if (!card) return;
     const rect = card.getBoundingClientRect();
@@ -4499,6 +4727,18 @@ window.addEventListener('DOMContentLoaded', () => {
   initLiveClockWIB();
   initWaterRippleEffect();
   initScrollReveal();
+
+  // Initialize Graphics & Performance Mode (Tier: Ultra 120Hz / Balanced 60Hz / Lite)
+  const initialPerfMode = getStoredGraphicsMode();
+  setGraphicsMode(initialPerfMode, false);
+
+  // Close header performance menu on outside click
+  document.addEventListener('click', (e) => {
+    const perfWrapper = document.getElementById('header-perf-wrapper');
+    if (perfWrapper && !perfWrapper.contains(e.target)) {
+      togglePerfMenu(true);
+    }
+  });
 
   // Safety fallback for Preloader dismissal
   setTimeout(dismissPreloader, 850);

@@ -480,15 +480,15 @@
       filter: none !important;
     }
 
-    /* 60fps Card Keyframe Assembly System (Pure GPU Keyframe - Auto Cleaned via animationend) */
+    /* 60fps/120fps Silky Card Keyframe Assembly System (Pure GPU Keyframe - Auto Cleaned via animationend) */
     @keyframes cardAssembleIn {
-      0%   { opacity: 0; transform: translate3d(0, 26px, 0) scale(0.96); }
-      70%  { opacity: 1; transform: translate3d(0, -3px, 0) scale(1.005); }
+      0%   { opacity: 0; transform: translate3d(0, 32px, 0) scale(0.955); }
+      70%  { opacity: 1; transform: translate3d(0, -3px, 0) scale(1.004); }
       100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
     }
     .card-assemble {
-      animation: cardAssembleIn 520ms cubic-bezier(0.22, 1, 0.36, 1) both;
-      animation-delay: calc(var(--assemble-idx, 0) * 48ms);
+      animation: cardAssembleIn 720ms cubic-bezier(0.16, 1, 0.3, 1) both;
+      animation-delay: calc(var(--assemble-idx, 0) * 70ms);
       will-change: opacity, transform;
     }
 
@@ -645,10 +645,66 @@
       -webkit-backdrop-filter: blur(22px) saturate(185%) brightness(1.06);
     }
     body[data-perf-mode="ultra"] #nav-sliding-pill {
-      transition: transform 460ms cubic-bezier(0.22, 1.28, 0.36, 1), 
-                  width 460ms cubic-bezier(0.22, 1.28, 0.36, 1), 
-                  height 460ms cubic-bezier(0.22, 1.28, 0.36, 1), 
+      transition: transform 580ms cubic-bezier(0.22, 1.35, 0.36, 1), 
+                  width 580ms cubic-bezier(0.22, 1.35, 0.36, 1), 
+                  height 580ms cubic-bezier(0.22, 1.35, 0.36, 1), 
                   opacity 200ms ease;
+    }
+
+    /* Desktop Optical Refraction & Convex Water-Lens Sheen (Ultra 120Hz only, Desktop only) */
+    @media (min-width: 1024px) {
+      body[data-perf-mode="ultra"] #nav-sliding-pill {
+        filter: url(#liquid-lens-filter);
+      }
+      body[data-perf-mode="ultra"] .glass-card {
+        transition: transform 0.4s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.25s ease, box-shadow 0.25s ease;
+      }
+      body[data-perf-mode="ultra"] .glass-card:hover {
+        transform: scale(1.012) translateZ(0);
+      }
+      /* Convex Water-Lens Sheen tracking cursor with chromatic rim */
+      body[data-perf-mode="ultra"] .glass-card::before {
+        content: '';
+        position: absolute;
+        inset: 0;
+        border-radius: inherit;
+        background: radial-gradient(
+          260px circle at var(--mouse-x, -999px) var(--mouse-y, -999px),
+          rgba(255, 255, 255, 0.18) 0%,
+          rgba(56, 189, 248, 0.14) 30%,
+          rgba(6, 182, 212, 0.05) 55%,
+          transparent 75%
+        );
+        box-shadow: inset 0 1px 2px 0 rgba(255, 255, 255, 0.45);
+        pointer-events: none;
+        opacity: 0;
+        transition: opacity 280ms ease;
+        z-index: 1;
+      }
+      body[data-perf-mode="ultra"] .glass-card:hover::before {
+        opacity: 1;
+      }
+    }
+
+    /* Cincin Riak Tetesan Air di Navbar Tab Tujuan */
+    .nav-drop-ring {
+      position: absolute;
+      inset: 0;
+      border-radius: 9999px;
+      border: 1.5px solid rgba(56, 189, 248, 0.7);
+      pointer-events: none;
+      animation: navDropRipple 580ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+      z-index: 1;
+    }
+    @keyframes navDropRipple {
+      0% {
+        transform: scale(0.85);
+        opacity: 0.95;
+      }
+      100% {
+        transform: scale(1.32);
+        opacity: 0;
+      }
     }
 
     /* Live Telemetry Sonar / EKG Pulse Wave */
@@ -927,6 +983,11 @@
           <stop offset="70%" stop-color="#4f46e5" stop-opacity="0.22" />
           <stop offset="100%" stop-color="#3b82f6" stop-opacity="0" />
         </linearGradient>
+        <!-- Liquid Lens Optical Distortion Filter (Subtle Refraction on Navbar) -->
+        <filter id="liquid-lens-filter" x="-20%" y="-20%" width="140%" height="140%">
+          <feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" result="noise" />
+          <feDisplacementMap in="SourceGraphic" in2="noise" scale="3" xChannelSelector="R" yChannelSelector="G" />
+        </filter>
       </defs>
       <!-- Ribbon 1: Upper Diagonal Wave -->
       <path class="silk-ribbon-path-1" d="M -100 220 C 320 80, 680 420, 1100 160 C 1320 30, 1500 240, 1600 180" stroke="url(#silk-grad-1)" stroke-width="76" stroke-linecap="round" />
@@ -1273,411 +1334,415 @@
         </div>
       </div>
 
-      <!-- All-Stations Overview Strip -->
-      <div class="space-y-2 reveal-on-scroll">
-        <div class="flex items-center justify-between text-xs text-slate-400 font-semibold px-1">
-          <span class="flex items-center space-x-1.5">
-            <i data-lucide="layers" class="w-3.5 h-3.5 text-cyan-400 stroke-[1.75]"></i>
-            <span class="uppercase tracking-wider">POS PEMANTAUAN</span>
-          </span>
-          <span class="text-[11px] text-cyan-400/90 font-medium">Ketuk pos untuk melihat telemetri</span>
-        </div>
-        <div id="overview-stations-strip" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
-          <!-- Rendered dynamically by app.js -->
-        </div>
-      </div>
-
-      <!-- Selected Post Hero Banner -->
-      <div id="hero-station-card" class="glass-card relative overflow-hidden rounded-2xl p-5 md:p-6 shadow-2xl reveal-on-scroll">
-        <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div class="space-y-1.5">
-            <div class="flex items-center space-x-2">
-              <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 tracking-wide uppercase">POS TERPILIH</span>
-              <span id="hero-station-sub" class="text-xs text-slate-400">Memuat data stasiun...</span>
-            </div>
-            <h2 id="hero-station-title" class="text-xl md:text-2xl font-black text-white tracking-tight">Memuat...</h2>
-          </div>
-
-          <!-- Hero Status Badge & Connectivity & Uji Visual Button -->
-          <div class="flex flex-wrap items-center gap-2 sm:gap-2.5">
-            <!-- Tombol Uji Visual (Demo Preview Simulasi Air) -->
-            <button id="btn-toggle-visual-test" onclick="toggleVisualPreview()" class="px-3 py-1.5 rounded-full text-xs font-bold bg-slate-900/90 hover:bg-slate-800 border border-cyan-500/30 hover:border-cyan-400/60 text-cyan-300 hover:text-cyan-200 transition-all flex items-center space-x-1.5 shadow-[0_0_12px_rgba(6,182,212,0.2)] focus:outline-none shrink-0" title="Uji Visual & Preview Simulasi Ketinggian Air (Demo Publik Tanpa Login)">
-              <i data-lucide="sparkles" class="w-3.5 h-3.5 text-cyan-400"></i>
-              <span id="visual-test-btn-text">Uji Visual</span>
-            </button>
-            <div id="hero-conn-badge"></div>
-            <div id="hero-status-badge" class="inline-flex items-center space-x-2 px-4 py-2 rounded-full border text-sm font-extrabold bg-emerald-500/20 text-emerald-400 border-emerald-500/40">
-              <span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
-              <span>STATUS: AMAN</span>
-            </div>
-          </div>
-        </div>
-
-        <!-- Interactive Visual Preview Bar (Local Hardware & UI Simulation) -->
-        <div id="hero-visual-preview-bar" class="hidden mt-4 p-4 rounded-xl bg-slate-950/90 border border-cyan-500/40 shadow-[0_0_24px_rgba(6,182,212,0.2)] space-y-3.5">
-          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2.5 border-b border-white/10">
-            <div class="flex items-center space-x-2.5">
-              <span class="p-1.5 rounded-lg bg-cyan-500/20 text-cyan-300">
-                <i data-lucide="sliders-horizontal" class="w-4 h-4"></i>
-              </span>
-              <div>
-                <div class="text-xs font-extrabold text-white flex items-center space-x-1.5">
-                  <span>Preview Simulasi Air Interaktif</span>
-                  <span class="text-[9px] px-1.5 py-0.2 rounded font-mono font-bold bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">DEMO LOKAL</span>
-                </div>
-                <div class="text-[10px] text-slate-400">Geser slider untuk menguji Radial Arc Gauge, gelombang air dinamis, dan level siaga secara real-time</div>
-              </div>
-            </div>
-            <div class="flex items-center space-x-2 self-end sm:self-auto">
-              <span id="preview-preset-badge" class="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
-                Mode Uji Aktif
-              </span>
-              <button type="button" onclick="resetVisualPreview()" class="text-[11px] text-slate-400 hover:text-slate-200 underline">
-                Reset
-              </button>
-              <button type="button" onclick="toggleVisualPreview(false)" class="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-white/10" title="Tutup Uji Visual">
-                <i data-lucide="x" class="w-4 h-4"></i>
-              </button>
-            </div>
-          </div>
-
-          <!-- Dual Sliders: Water Level & Rain -->
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <!-- Slider 1: Tinggi Air -->
-            <div class="space-y-1.5">
-              <div class="flex justify-between text-xs font-semibold">
-                <span class="text-cyan-300 flex items-center space-x-1">
-                  <i data-lucide="ruler" class="w-3.5 h-3.5"></i>
-                  <span>Simulasi Tinggi Air:</span>
-                </span>
-                <span class="font-mono text-white text-sm font-black"><span id="preview-slider-val-water">24.0</span> cm</span>
-              </div>
-              <input type="range" id="preview-slider-water" min="0" max="150" step="0.5" value="24.0" oninput="onVisualPreviewSliderChange()" class="w-full accent-cyan-400 h-2 bg-slate-900 rounded-lg cursor-pointer">
-              <div class="flex justify-between text-[10px] text-slate-500 font-mono">
-                <span>0 cm (Aman)</span>
-                <span class="text-amber-400 font-bold">30 cm (Waspada)</span>
-                <span class="text-rose-400 font-bold">60 cm (Bahaya)</span>
-                <span>150 cm</span>
-              </div>
-            </div>
-
-            <!-- Slider 2: Sensor Hujan -->
-            <div class="space-y-1.5">
-              <div class="flex justify-between text-xs font-semibold">
-                <span class="text-sky-300 flex items-center space-x-1">
-                  <i data-lucide="cloud-rain" class="w-3.5 h-3.5"></i>
-                  <span>Simulasi Hujan:</span>
-                </span>
-                <span class="font-mono text-white text-sm font-black"><span id="preview-slider-val-rain">10</span>%</span>
-              </div>
-              <input type="range" id="preview-slider-rain" min="0" max="100" step="1" value="10" oninput="onVisualPreviewSliderChange()" class="w-full accent-sky-400 h-2 bg-slate-900 rounded-lg cursor-pointer">
-              <div class="flex justify-between text-[10px] text-slate-500 font-mono">
-                <span>0% (Kering)</span>
-                <span>35% (Sedang)</span>
-                <span>70% (Deras)</span>
-                <span>100%</span>
-              </div>
-            </div>
-          </div>
-
-          <!-- Quick Scenario Presets -->
-          <div class="flex flex-wrap items-center gap-2 pt-1 text-xs">
-            <span class="text-[11px] text-slate-400 font-medium">Preset Skenario Cepat:</span>
-            <button type="button" onclick="setVisualPreviewPreset(12, 0)" class="px-2.5 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 text-[11px] font-bold transition-all">
-              Kering (12cm / 0%)
-            </button>
-            <button type="button" onclick="setVisualPreviewPreset(42, 65)" class="px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 text-[11px] font-bold transition-all">
-              Hujan Siaga (42cm / 65%)
-            </button>
-            <button type="button" onclick="setVisualPreviewPreset(88, 95)" class="px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 text-[11px] font-bold transition-all">
-              Banjir Bahaya (88cm / 95%)
-            </button>
-          </div>
-        </div>
-
-        <!-- Smart Contextual Insight Pill -->
-        <div id="hero-contextual-insight" class="mt-4 p-2.5 sm:px-3.5 sm:py-2 rounded-xl bg-slate-950/60 border border-white/10 flex items-center space-x-2.5 text-xs text-slate-300 transition-all duration-300">
-          <i id="hero-insight-icon" data-lucide="info" class="w-4 h-4 text-cyan-400 shrink-0"></i>
-          <span id="hero-insight-text" class="font-medium truncate sm:whitespace-normal">Menganalisis kondisi telemetri pos...</span>
-        </div>
-
-        <!-- River Capacity Gauge with Waspada & Bahaya Markers -->
-        <div class="mt-5 pt-4 border-t border-white/10 space-y-2">
-          <div class="flex justify-between text-xs text-slate-400 font-medium">
-            <span id="metric-water-pct" class="tabular-nums">0% dari kapasitas sensor (150 cm)</span>
-            <div class="flex items-center space-x-3 text-[11px] font-semibold">
-              <span class="flex items-center space-x-1 text-amber-400"><span class="w-1.5 h-1.5 rounded-full bg-amber-400"></span><span id="marker-lbl-waspada">Waspada: 30cm</span></span>
-              <span class="flex items-center space-x-1 text-rose-400"><span class="w-1.5 h-1.5 rounded-full bg-rose-500"></span><span id="marker-lbl-bahaya">Bahaya: 60cm</span></span>
-            </div>
-          </div>
-          <div class="relative w-full h-3 rounded-full bg-slate-950/80 border border-white/10 overflow-hidden shadow-inner">
-            <div id="metric-water-bar" class="h-full rounded-full bg-cyan-500 transition-all duration-500" style="width: 0%;"></div>
-            <div id="bar-marker-waspada" class="absolute top-0 bottom-0 w-0.5 bg-amber-400/80 z-10" style="left: 20%;" title="Batas Waspada"></div>
-            <div id="bar-marker-bahaya" class="absolute top-0 bottom-0 w-0.5 bg-rose-500/90 z-10" style="left: 40%;" title="Batas Bahaya"></div>
-          </div>
-        </div>
-      </div>
-
-      <!-- Telemetry Cards Grid -->
-      <div id="hero-bento-metrics" class="grid grid-cols-1 md:grid-cols-4 gap-4 reveal-on-scroll">
-
-        <!-- Water Height Card with Radial Arc & Liquid Wave -->
-        <div id="bento-water-card" class="glass-card md:col-span-2 p-5 rounded-2xl relative overflow-hidden flex flex-col justify-between">
-          <div class="flex items-center justify-between gap-4">
-            <div class="space-y-1">
-              <div class="flex items-center space-x-1.5 text-xs font-bold text-cyan-400 tracking-wide uppercase">
-                <i data-lucide="ruler" class="w-4 h-4 stroke-[1.75]"></i>
-                <span>KETINGGIAN AIR SUNGAI</span>
-              </div>
-              <div class="mt-2 flex items-baseline space-x-2">
-                <span id="metric-water-level" class="text-4xl md:text-5xl font-black text-white font-mono tabular-nums">0.0</span>
-                <span class="text-lg font-bold text-slate-400">cm</span>
-              </div>
-              <div class="pt-1 flex items-center space-x-2">
-                <span id="metric-ultrasonic-badge" class="px-2.5 py-1 rounded-full text-xs font-bold bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 flex items-center space-x-1">
-                  <i data-lucide="radio" class="w-3.5 h-3.5 stroke-[1.75]"></i>
-                  <span>Ultrasonik Aktif</span>
-                </span>
-              </div>
-            </div>
-
-            <!-- SVG Radial Arc Gauge + Animated Liquid Wave Indicator -->
-            <div class="relative w-28 h-28 sm:w-32 sm:h-32 shrink-0 flex items-center justify-center">
-              <svg class="w-full h-full transform -rotate-90" viewBox="0 0 120 120">
-                <defs>
-                  <linearGradient id="gauge-gradient-cyan" x1="0%" y1="0%" x2="100%" y2="100%">
-                    <stop offset="0%" stop-color="#06b6d4" />
-                    <stop offset="100%" stop-color="#10b981" />
-                  </linearGradient>
-                  <linearGradient id="gauge-gradient-blue" x1="0%" y1="0%" x2="100%" y2="100%">
-                    <stop offset="0%" stop-color="#38bdf8" />
-                    <stop offset="100%" stop-color="#0284c7" />
-                  </linearGradient>
-                  <linearGradient id="gauge-gradient-amber" x1="0%" y1="0%" x2="100%" y2="100%">
-                    <stop offset="0%" stop-color="#fbbf24" />
-                    <stop offset="100%" stop-color="#d97706" />
-                  </linearGradient>
-                  <linearGradient id="gauge-gradient-crimson" x1="0%" y1="0%" x2="100%" y2="100%">
-                    <stop offset="0%" stop-color="#f43f5e" />
-                    <stop offset="100%" stop-color="#dc2626" />
-                  </linearGradient>
-                  <!-- Circular Mask for Liquid Wave Fill -->
-                  <clipPath id="liquid-gauge-clip">
-                    <circle cx="60" cy="60" r="41" />
-                  </clipPath>
-                </defs>
-
-                <!-- Background Track Ring -->
-                <circle cx="60" cy="60" r="48" stroke="rgba(255, 255, 255, 0.07)" stroke-width="7" fill="none" />
-
-                <!-- Liquid Wave Chamber -->
-                <g clip-path="url(#liquid-gauge-clip)">
-                  <!-- Dark Glass Chamber Disc -->
-                  <circle cx="60" cy="60" r="41" fill="rgba(8, 15, 28, 0.85)" />
-
-                  <!-- Liquid Wave Group (Y-position controlled dynamically) -->
-                  <g id="liquid-wave-group" transform="translate(0, 105)" style="transition: transform 0.8s cubic-bezier(0.16, 1, 0.3, 1);">
-                    <!-- Secondary Back Wave -->
-                    <path class="liquid-wave-back" id="liquid-wave-back-path" fill="#06b6d4" d="M 0 0 Q 30 -6 60 0 T 120 0 T 180 0 T 240 0 V 120 H 0 Z" />
-                    <!-- Primary Front Wave -->
-                    <path class="liquid-wave-front" id="liquid-wave-front-path" fill="#0ea5e9" d="M 0 0 Q 30 6 60 0 T 120 0 T 180 0 T 240 0 V 120 H 0 Z" />
-                  </g>
-                </g>
-
-                <!-- Foreground Animated Progress Arc -->
-                <circle id="radial-gauge-arc" cx="60" cy="60" r="48" stroke="url(#gauge-gradient-cyan)" stroke-width="7" stroke-linecap="round" fill="none" stroke-dasharray="301.6" stroke-dashoffset="301.6" style="transition: stroke-dashoffset 0.8s cubic-bezier(0.16, 1, 0.3, 1), stroke 0.4s ease; filter: drop-shadow(0 0 8px rgba(6, 182, 212, 0.4));" />
-              </svg>
-
-              <!-- Central Digital Readout Over Wave -->
-              <div class="absolute inset-0 flex flex-col items-center justify-center pointer-events-none select-none">
-                <span id="radial-gauge-pct" class="text-sm sm:text-base font-black font-mono text-white tabular-nums drop-shadow-md">0%</span>
-                <span id="radial-gauge-status" class="text-[8px] font-bold text-cyan-300 tracking-wider uppercase drop-shadow">KAPASITAS</span>
-              </div>
-            </div>
-          </div>
-
-          <div class="mt-4 pt-3 border-t border-white/10 flex items-center justify-between text-[11px] text-slate-400 font-medium">
-            <span id="metric-water-subthreshold">Ambang Waspada: 30 cm • Bahaya: 60 cm</span>
-            <span class="text-cyan-400 font-medium">Sensor HC-SR04</span>
-          </div>
-        </div>
-
-        <!-- Rain Intensity Card -->
-        <div id="bento-rain-card" class="glass-card p-5 rounded-2xl flex flex-col justify-between">
-          <div>
-            <div class="flex items-center space-x-1.5 text-xs font-bold text-blue-400 tracking-wide uppercase">
-              <i data-lucide="cloud-drizzle" class="w-4 h-4 stroke-[1.75]"></i>
-              <span>SENSOR HUJAN</span>
-            </div>
-            <div class="mt-3 flex items-baseline space-x-2">
-              <span id="metric-rain-percent" class="text-3xl md:text-4xl font-black text-white font-mono tabular-nums">0</span>
-              <span class="text-base font-bold text-slate-400">%</span>
-            </div>
-            <div id="metric-rain-status" class="mt-1 text-xs font-semibold text-slate-300">Tidak Ada Hujan</div>
-            <!-- Mini Visual Progress Bar for Rain (0-100% Sky/Cyan) -->
-            <div class="mt-3 space-y-1">
-              <div class="w-full bg-slate-900/80 rounded-full h-1.5 overflow-hidden border border-white/5">
-                <div id="metric-rain-bar" class="h-full bg-gradient-to-r from-sky-500 to-cyan-400 rounded-full transition-all duration-500 shadow-[0_0_8px_rgba(14,165,233,0.5)]" style="width: 0%;"></div>
-              </div>
-            </div>
-          </div>
-          <div class="pt-3 border-t border-white/10 text-[11px] text-slate-400 flex items-center justify-between">
-            <span>Validasi Tetesan:</span>
-            <span id="metric-rain-valid" class="text-emerald-400 font-bold flex items-center space-x-1">
-              <i data-lucide="check" class="w-3 h-3 stroke-[2]"></i>
-              <span>Valid</span>
+      <!-- All-Stations Overview Strip & Main Focus Zone (12-Col Bento) -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+        <!-- Kolom Kiri: Pos Pemantauan (lg:col-span-4) -->
+        <div class="lg:col-span-4 flex flex-col gap-2.5">
+          <div class="flex items-center justify-between text-xs text-slate-400 font-semibold px-1">
+            <span class="flex items-center space-x-1.5">
+              <i data-lucide="layers" class="w-3.5 h-3.5 text-cyan-400 stroke-[1.75]"></i>
+              <span class="uppercase tracking-wider">POS PEMANTAUAN</span>
             </span>
+            <span class="text-[11px] text-cyan-400/90 font-medium">Ketuk untuk fokus</span>
+          </div>
+          <div id="overview-stations-strip" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-3 flex-1">
+            <!-- Rendered dynamically by app.js -->
           </div>
         </div>
 
-        <!-- Climate Temperature & Humidity Card -->
-        <div id="bento-climate-card" class="glass-card p-5 rounded-2xl flex flex-col justify-between">
-          <div>
-            <div class="flex items-center space-x-1.5 text-xs font-bold text-amber-400 tracking-wide uppercase">
-              <i data-lucide="thermometer" class="w-4 h-4 stroke-[1.75]"></i>
-              <span>SUHU & KELEMBAPAN</span>
-            </div>
-            <div class="mt-3 grid grid-cols-2 gap-2">
-              <div>
-                <div class="text-[10px] text-slate-400 font-medium">SUHU UDARA</div>
-                <div class="text-2xl font-bold font-mono text-white tabular-nums"><span id="metric-temperature">28.5</span><span class="text-sm font-normal text-slate-400">°C</span></div>
+        <!-- Kolom Kanan: Hero Post & Bento Metrics (lg:col-span-8) -->
+        <div class="lg:col-span-8 flex flex-col gap-4">
+          <!-- Selected Post Hero Banner -->
+          <div id="hero-station-card" class="glass-card relative overflow-hidden rounded-2xl p-5 md:p-6 shadow-2xl reveal-on-scroll">
+            <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
+              <div class="space-y-1.5">
+                <div class="flex items-center space-x-2">
+                  <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 tracking-wide uppercase">POS TERPILIH</span>
+                  <span id="hero-station-sub" class="text-xs text-slate-400">Memuat data stasiun...</span>
+                </div>
+                <h2 id="hero-station-title" class="text-xl md:text-2xl font-black text-white tracking-tight">Memuat...</h2>
               </div>
-              <div>
-                <div class="text-[10px] text-slate-400 font-medium">KELEMBAPAN</div>
-                <div class="text-2xl font-bold font-mono text-white tabular-nums"><span id="metric-humidity">78</span><span class="text-sm font-normal text-slate-400">%</span></div>
+
+              <!-- Hero Status Badge & Connectivity & Uji Visual Button -->
+              <div class="flex flex-wrap items-center gap-2 sm:gap-2.5">
+                <!-- Tombol Uji Visual (Demo Preview Simulasi Air) -->
+                <button id="btn-toggle-visual-test" onclick="toggleVisualPreview()" class="px-3 py-1.5 rounded-full text-xs font-bold bg-slate-900/90 hover:bg-slate-800 border border-cyan-500/30 hover:border-cyan-400/60 text-cyan-300 hover:text-cyan-200 transition-all flex items-center space-x-1.5 shadow-[0_0_12px_rgba(6,182,212,0.2)] focus:outline-none shrink-0" title="Uji Visual & Preview Simulasi Ketinggian Air (Demo Publik Tanpa Login)">
+                  <i data-lucide="sparkles" class="w-3.5 h-3.5 text-cyan-400"></i>
+                  <span id="visual-test-btn-text">Uji Visual</span>
+                </button>
+                <div id="hero-conn-badge"></div>
+                <div id="hero-status-badge" class="inline-flex items-center space-x-2 px-4 py-2 rounded-full border text-sm font-extrabold bg-emerald-500/20 text-emerald-400 border-emerald-500/40">
+                  <span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
+                  <span>STATUS: AMAN</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Interactive Visual Preview Bar (Local Hardware & UI Simulation) -->
+            <div id="hero-visual-preview-bar" class="hidden mt-4 p-4 rounded-xl bg-slate-950/90 border border-cyan-500/40 shadow-[0_0_24px_rgba(6,182,212,0.2)] space-y-3.5">
+              <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2.5 border-b border-white/10">
+                <div class="flex items-center space-x-2.5">
+                  <span class="p-1.5 rounded-lg bg-cyan-500/20 text-cyan-300">
+                    <i data-lucide="sliders-horizontal" class="w-4 h-4"></i>
+                  </span>
+                  <div>
+                    <div class="text-xs font-extrabold text-white flex items-center space-x-1.5">
+                      <span>Preview Simulasi Air Interaktif</span>
+                      <span class="text-[9px] px-1.5 py-0.2 rounded font-mono font-bold bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">DEMO LOKAL</span>
+                    </div>
+                    <div class="text-[10px] text-slate-400">Geser slider untuk menguji Radial Arc Gauge, gelombang air dinamis, dan level siaga secara real-time</div>
+                  </div>
+                </div>
+                <div class="flex items-center space-x-2 self-end sm:self-auto">
+                  <span id="preview-preset-badge" class="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                    Mode Uji Aktif
+                  </span>
+                  <button type="button" onclick="resetVisualPreview()" class="text-[11px] text-slate-400 hover:text-slate-200 underline">
+                    Reset
+                  </button>
+                  <button type="button" onclick="toggleVisualPreview(false)" class="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-white/10" title="Tutup Uji Visual">
+                    <i data-lucide="x" class="w-4 h-4"></i>
+                  </button>
+                </div>
+              </div>
+
+              <!-- Dual Sliders: Water Level & Rain -->
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <!-- Slider 1: Tinggi Air -->
+                <div class="space-y-1.5">
+                  <div class="flex justify-between text-xs font-semibold">
+                    <span class="text-cyan-300 flex items-center space-x-1">
+                      <i data-lucide="ruler" class="w-3.5 h-3.5"></i>
+                      <span>Simulasi Tinggi Air:</span>
+                    </span>
+                    <span class="font-mono text-white text-sm font-black"><span id="preview-slider-val-water">24.0</span> cm</span>
+                  </div>
+                  <input type="range" id="preview-slider-water" min="0" max="150" step="0.5" value="24.0" oninput="onVisualPreviewSliderChange()" class="w-full accent-cyan-400 h-2 bg-slate-900 rounded-lg cursor-pointer">
+                  <div class="flex justify-between text-[10px] text-slate-500 font-mono">
+                    <span>0 cm (Aman)</span>
+                    <span class="text-amber-400 font-bold">30 cm (Waspada)</span>
+                    <span class="text-rose-400 font-bold">60 cm (Bahaya)</span>
+                    <span>150 cm</span>
+                  </div>
+                </div>
+
+                <!-- Slider 2: Sensor Hujan -->
+                <div class="space-y-1.5">
+                  <div class="flex justify-between text-xs font-semibold">
+                    <span class="text-sky-300 flex items-center space-x-1">
+                      <i data-lucide="cloud-rain" class="w-3.5 h-3.5"></i>
+                      <span>Simulasi Hujan:</span>
+                    </span>
+                    <span class="font-mono text-white text-sm font-black"><span id="preview-slider-val-rain">10</span>%</span>
+                  </div>
+                  <input type="range" id="preview-slider-rain" min="0" max="100" step="1" value="10" oninput="onVisualPreviewSliderChange()" class="w-full accent-sky-400 h-2 bg-slate-900 rounded-lg cursor-pointer">
+                  <div class="flex justify-between text-[10px] text-slate-500 font-mono">
+                    <span>0% (Kering)</span>
+                    <span>35% (Sedang)</span>
+                    <span>70% (Deras)</span>
+                    <span>100%</span>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Quick Scenario Presets -->
+              <div class="flex flex-wrap items-center gap-2 pt-1 text-xs">
+                <span class="text-[11px] text-slate-400 font-medium">Preset Skenario Cepat:</span>
+                <button type="button" onclick="setVisualPreviewPreset(12, 0)" class="px-2.5 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 text-[11px] font-bold transition-all">
+                  Kering (12cm / 0%)
+                </button>
+                <button type="button" onclick="setVisualPreviewPreset(42, 65)" class="px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 text-[11px] font-bold transition-all">
+                  Hujan Siaga (42cm / 65%)
+                </button>
+                <button type="button" onclick="setVisualPreviewPreset(88, 95)" class="px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 text-[11px] font-bold transition-all">
+                  Banjir Bahaya (88cm / 95%)
+                </button>
+              </div>
+            </div>
+
+            <!-- Smart Contextual Insight Pill -->
+            <div id="hero-contextual-insight" class="mt-4 p-2.5 sm:px-3.5 sm:py-2 rounded-xl bg-slate-950/60 border border-white/10 flex items-center space-x-2.5 text-xs text-slate-300 transition-all duration-300">
+              <i id="hero-insight-icon" data-lucide="info" class="w-4 h-4 text-cyan-400 shrink-0"></i>
+              <span id="hero-insight-text" class="font-medium truncate sm:whitespace-normal">Menganalisis kondisi telemetri pos...</span>
+            </div>
+
+            <!-- River Capacity Gauge with Waspada & Bahaya Markers -->
+            <div class="mt-5 pt-4 border-t border-white/10 space-y-2">
+              <div class="flex justify-between text-xs text-slate-400 font-medium">
+                <span id="metric-water-pct" class="tabular-nums">0% dari kapasitas sensor (150 cm)</span>
+                <div class="flex items-center space-x-3 text-[11px] font-semibold">
+                  <span class="flex items-center space-x-1 text-amber-400"><span class="w-1.5 h-1.5 rounded-full bg-amber-400"></span><span id="marker-lbl-waspada">Waspada: 30cm</span></span>
+                  <span class="flex items-center space-x-1 text-rose-400"><span class="w-1.5 h-1.5 rounded-full bg-rose-500"></span><span id="marker-lbl-bahaya">Bahaya: 60cm</span></span>
+                </div>
+              </div>
+              <div class="relative w-full h-3 rounded-full bg-slate-950/80 border border-white/10 overflow-hidden shadow-inner">
+                <div id="metric-water-bar" class="h-full rounded-full bg-cyan-500 transition-all duration-500" style="width: 0%;"></div>
+                <div id="bar-marker-waspada" class="absolute top-0 bottom-0 w-0.5 bg-amber-400/80 z-10" style="left: 20%;" title="Batas Waspada"></div>
+                <div id="bar-marker-bahaya" class="absolute top-0 bottom-0 w-0.5 bg-rose-500/90 z-10" style="left: 40%;" title="Batas Bahaya"></div>
               </div>
             </div>
           </div>
-          <div class="pt-3 border-t border-white/10 text-[11px] text-slate-400 flex items-center justify-between">
-            <span>Diperbarui:</span>
-            <span id="metric-last-updated" class="font-mono text-slate-400 text-[10px] tabular-nums">--:--:--</span>
-          </div>
-        </div>
 
-      </div>
+          <!-- Telemetry Cards Grid -->
+          <div id="hero-bento-metrics" class="grid grid-cols-1 md:grid-cols-4 gap-4 reveal-on-scroll">
 
-      <!-- Interactive Dark Mode Map Card: Peta Sebaran Pos Pemantauan (Leaflet CDN) -->
-      <div class="glass-card p-4 sm:p-5 rounded-2xl space-y-3 relative z-10 isolate reveal-on-scroll">
-        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-2.5 border-b border-white/10">
-          <div class="flex items-center space-x-2.5">
-            <div class="p-2 rounded-xl bg-cyan-500/10 border border-cyan-500/20 text-cyan-400 shrink-0">
-              <i data-lucide="map-pin" class="w-4 h-4 stroke-[1.75]"></i>
+            <!-- Water Height Card with Radial Arc & Liquid Wave -->
+            <div id="bento-water-card" class="glass-card md:col-span-2 p-5 rounded-2xl relative overflow-hidden flex flex-col justify-between">
+              <div class="flex items-center justify-between gap-4">
+                <div class="space-y-1">
+                  <div class="flex items-center space-x-1.5 text-xs font-bold text-cyan-400 tracking-wide uppercase">
+                    <i data-lucide="ruler" class="w-4 h-4 stroke-[1.75]"></i>
+                    <span>KETINGGIAN AIR SUNGAI</span>
+                  </div>
+                  <div class="mt-2 flex items-baseline space-x-2">
+                    <span id="metric-water-level" class="text-4xl md:text-5xl font-black text-white font-mono tabular-nums">0.0</span>
+                    <span class="text-lg font-bold text-slate-400">cm</span>
+                  </div>
+                  <div class="pt-1 flex items-center space-x-2">
+                    <span id="metric-ultrasonic-badge" class="px-2.5 py-1 rounded-full text-xs font-bold bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 flex items-center space-x-1">
+                      <i data-lucide="radio" class="w-3.5 h-3.5 stroke-[1.75]"></i>
+                      <span>Ultrasonik Aktif</span>
+                    </span>
+                  </div>
+                </div>
+
+                <!-- SVG Radial Arc Gauge + Animated Liquid Wave Indicator -->
+                <div class="relative w-28 h-28 sm:w-32 sm:h-32 shrink-0 flex items-center justify-center">
+                  <svg class="w-full h-full transform -rotate-90" viewBox="0 0 120 120">
+                    <defs>
+                      <linearGradient id="gauge-gradient-cyan" x1="0%" y1="0%" x2="100%" y2="100%">
+                        <stop offset="0%" stop-color="#06b6d4" />
+                        <stop offset="100%" stop-color="#10b981" />
+                      </linearGradient>
+                      <linearGradient id="gauge-gradient-blue" x1="0%" y1="0%" x2="100%" y2="100%">
+                        <stop offset="0%" stop-color="#38bdf8" />
+                        <stop offset="100%" stop-color="#0284c7" />
+                      </linearGradient>
+                      <linearGradient id="gauge-gradient-amber" x1="0%" y1="0%" x2="100%" y2="100%">
+                        <stop offset="0%" stop-color="#fbbf24" />
+                        <stop offset="100%" stop-color="#d97706" />
+                      </linearGradient>
+                      <linearGradient id="gauge-gradient-crimson" x1="0%" y1="0%" x2="100%" y2="100%">
+                        <stop offset="0%" stop-color="#f43f5e" />
+                        <stop offset="100%" stop-color="#dc2626" />
+                      </linearGradient>
+                      <!-- Circular Mask for Liquid Wave Fill -->
+                      <clipPath id="liquid-gauge-clip">
+                        <circle cx="60" cy="60" r="41" />
+                      </clipPath>
+                    </defs>
+
+                    <!-- Background Track Ring -->
+                    <circle cx="60" cy="60" r="48" stroke="rgba(255, 255, 255, 0.07)" stroke-width="7" fill="none" />
+
+                    <!-- Liquid Wave Chamber -->
+                    <g clip-path="url(#liquid-gauge-clip)">
+                      <!-- Dark Glass Chamber Disc -->
+                      <circle cx="60" cy="60" r="41" fill="rgba(8, 15, 28, 0.85)" />
+
+                      <!-- Liquid Wave Group (Y-position controlled dynamically) -->
+                      <g id="liquid-wave-group" transform="translate(0, 105)" style="transition: transform 0.8s cubic-bezier(0.16, 1, 0.3, 1);">
+                        <!-- Secondary Back Wave -->
+                        <path class="liquid-wave-back" id="liquid-wave-back-path" fill="#06b6d4" d="M 0 0 Q 30 -6 60 0 T 120 0 T 180 0 T 240 0 V 120 H 0 Z" />
+                        <!-- Primary Front Wave -->
+                        <path class="liquid-wave-front" id="liquid-wave-front-path" fill="#0ea5e9" d="M 0 0 Q 30 6 60 0 T 120 0 T 180 0 T 240 0 V 120 H 0 Z" />
+                      </g>
+                    </g>
+
+                    <!-- Foreground Animated Progress Arc -->
+                    <circle id="radial-gauge-arc" cx="60" cy="60" r="48" stroke="url(#gauge-gradient-cyan)" stroke-width="7" stroke-linecap="round" fill="none" stroke-dasharray="301.6" stroke-dashoffset="301.6" style="transition: stroke-dashoffset 0.8s cubic-bezier(0.16, 1, 0.3, 1), stroke 0.4s ease; filter: drop-shadow(0 0 8px rgba(6, 182, 212, 0.4));" />
+                  </svg>
+
+                  <!-- Central Digital Readout Over Wave -->
+                  <div class="absolute inset-0 flex flex-col items-center justify-center pointer-events-none select-none">
+                    <span id="radial-gauge-pct" class="text-sm sm:text-base font-black font-mono text-white tabular-nums drop-shadow-md">0%</span>
+                    <span id="radial-gauge-status" class="text-[8px] font-bold text-cyan-300 tracking-wider uppercase drop-shadow">KAPASITAS</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="mt-4 pt-3 border-t border-white/10 flex items-center justify-between text-[11px] text-slate-400 font-medium">
+                <span id="metric-water-subthreshold">Ambang Waspada: 30 cm • Bahaya: 60 cm</span>
+                <span class="text-cyan-400 font-medium">Sensor HC-SR04</span>
+              </div>
             </div>
-            <div>
-              <div class="flex items-center space-x-2">
-                <h3 class="text-sm font-extrabold text-white tracking-tight">Peta Sebaran Pos Pemantauan Banjir</h3>
-                <span class="inline-flex items-center space-x-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
-                  <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
-                  <span>RADAR LIVE</span>
+
+            <!-- Rain Intensity Card -->
+            <div id="bento-rain-card" class="glass-card p-5 rounded-2xl flex flex-col justify-between">
+              <div>
+                <div class="flex items-center space-x-1.5 text-xs font-bold text-blue-400 tracking-wide uppercase">
+                  <i data-lucide="cloud-drizzle" class="w-4 h-4 stroke-[1.75]"></i>
+                  <span>SENSOR HUJAN</span>
+                </div>
+                <div class="mt-3 flex items-baseline space-x-2">
+                  <span id="metric-rain-percent" class="text-3xl md:text-4xl font-black text-white font-mono tabular-nums">0</span>
+                  <span class="text-base font-bold text-slate-400">%</span>
+                </div>
+                <div id="metric-rain-status" class="mt-1 text-xs font-semibold text-slate-300">Tidak Ada Hujan</div>
+                <!-- Mini Visual Progress Bar for Rain (0-100% Sky/Cyan) -->
+                <div class="mt-3 space-y-1">
+                  <div class="w-full bg-slate-900/80 rounded-full h-1.5 overflow-hidden border border-white/5">
+                    <div id="metric-rain-bar" class="h-full bg-gradient-to-r from-sky-500 to-cyan-400 rounded-full transition-all duration-500 shadow-[0_0_8px_rgba(14,165,233,0.5)]" style="width: 0%;"></div>
+                  </div>
+                </div>
+              </div>
+              <div class="pt-3 border-t border-white/10 text-[11px] text-slate-400 flex items-center justify-between">
+                <span>Validasi Tetesan:</span>
+                <span id="metric-rain-valid" class="text-emerald-400 font-bold flex items-center space-x-1">
+                  <i data-lucide="check" class="w-3 h-3 stroke-[2]"></i>
+                  <span>Valid</span>
                 </span>
               </div>
-              <p class="text-[11px] text-slate-400">Wilayah Pamulang Barat &amp; Sekitarnya — Universitas Pamulang (UNPAM)</p>
-            </div>
-          </div>
-          <div class="flex items-center flex-wrap gap-2 text-xs">
-            <!-- Map Style Toggle: Radar Gelap vs Satelit -->
-            <div class="flex items-center bg-slate-950/80 p-0.5 rounded-lg border border-white/10 text-[11px] font-semibold">
-              <button id="map-btn-radar" type="button" onclick="setMapLayer('radar')" class="px-2.5 py-1 rounded-md bg-cyan-500/20 text-cyan-400 border border-cyan-500/30 transition-all flex items-center space-x-1 focus:outline-none">
-                <i data-lucide="radar" class="w-3 h-3"></i>
-                <span>Radar Gelap</span>
-              </button>
-              <button id="map-btn-sat" type="button" onclick="setMapLayer('satellite')" class="px-2.5 py-1 rounded-md text-slate-400 hover:text-slate-200 transition-all flex items-center space-x-1 focus:outline-none">
-                <i data-lucide="globe" class="w-3 h-3"></i>
-                <span>Satelit</span>
-              </button>
             </div>
 
-            <button type="button" onclick="resetMapBounds()" class="px-2.5 py-1 rounded-lg bg-slate-900/80 hover:bg-slate-800 text-[11px] font-semibold text-slate-300 border border-white/10 transition-all flex items-center space-x-1 focus:outline-none">
-              <i data-lucide="crosshair" class="w-3.5 h-3.5 text-cyan-400"></i>
-              <span>Fokus Pos</span>
-            </button>
-            <span id="map-posts-counter" class="text-[11px] font-mono text-cyan-400 font-bold px-2 py-0.5 rounded-md bg-cyan-950/40 border border-cyan-500/20 whitespace-nowrap">3 Pos Terdaftar</span>
-          </div>
-        </div>
+            <!-- Climate Temperature & Humidity Card -->
+            <div id="bento-climate-card" class="glass-card p-5 rounded-2xl flex flex-col justify-between">
+              <div>
+                <div class="flex items-center space-x-1.5 text-xs font-bold text-amber-400 tracking-wide uppercase">
+                  <i data-lucide="thermometer" class="w-4 h-4 stroke-[1.75]"></i>
+                  <span>SUHU & KELEMBAPAN</span>
+                </div>
+                <div class="mt-3 grid grid-cols-2 gap-2">
+                  <div>
+                    <div class="text-[10px] text-slate-400 font-medium">SUHU UDARA</div>
+                    <div class="text-2xl font-bold font-mono text-white tabular-nums"><span id="metric-temperature">28.5</span><span class="text-sm font-normal text-slate-400">°C</span></div>
+                  </div>
+                  <div>
+                    <div class="text-[10px] text-slate-400 font-medium">KELEMBAPAN</div>
+                    <div class="text-2xl font-bold font-mono text-white tabular-nums"><span id="metric-humidity">78</span><span class="text-sm font-normal text-slate-400">%</span></div>
+                  </div>
+                </div>
+              </div>
+              <div class="pt-3 border-t border-white/10 text-[11px] text-slate-400 flex items-center justify-between">
+                <span>Diperbarui:</span>
+                <span id="metric-last-updated" class="font-mono text-slate-400 text-[10px] tabular-nums">--:--:--</span>
+              </div>
+            </div>
 
-        <!-- Map Canvas Container (Isolated stacking context to protect header/drawer) -->
-        <div class="relative w-full h-64 sm:h-72 rounded-xl overflow-hidden border border-white/10 shadow-inner bg-[#03050a]">
-          <div id="station-map" class="w-full h-full relative z-10"></div>
+          </div>
         </div>
       </div>
 
-      <!-- BOTTOM SPLIT ROW: Live Chart (2/3) + Recent Alerts Mini-Feed (1/3) -->
-      <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
-
-        <!-- Real-Time Water Level Chart (Chart.js) -->
-        <div class="lg:col-span-2 glass-card p-5 rounded-2xl space-y-3 flex flex-col justify-between reveal-on-scroll">
-          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-2 border-b border-white/5">
-            <div class="flex items-center space-x-2">
-              <i data-lucide="activity" class="w-4 h-4 text-cyan-400 stroke-[1.75]"></i>
-              <h3 class="text-sm font-extrabold text-slate-100">Grafik Ketinggian Air Real-Time</h3>
+      <!-- Baris 3 — Zona Spasial & Peringatan (12-Col Bento) -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+        <!-- Interactive Dark Mode Map Card: Peta Sebaran Pos Pemantauan (lg:col-span-7) -->
+        <div class="lg:col-span-7 glass-card p-4 sm:p-5 rounded-2xl space-y-3 relative z-10 isolate reveal-on-scroll flex flex-col justify-between">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-2.5 border-b border-white/10">
+            <div class="flex items-center space-x-2.5">
+              <div class="p-2 rounded-xl bg-cyan-500/10 border border-cyan-500/20 text-cyan-400 shrink-0">
+                <i data-lucide="map-pin" class="w-4 h-4 stroke-[1.75]"></i>
+              </div>
+              <div>
+                <div class="flex items-center space-x-2">
+                  <h3 class="text-sm font-extrabold text-white tracking-tight">Peta Sebaran Pos Pemantauan Banjir</h3>
+                  <span class="inline-flex items-center space-x-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+                    <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
+                    <span>RADAR LIVE</span>
+                  </span>
+                </div>
+                <p class="text-[11px] text-slate-400">Wilayah Pamulang Barat &amp; Sekitarnya — Universitas Pamulang (UNPAM)</p>
+              </div>
             </div>
-            
-            <div class="flex flex-wrap items-center gap-2 text-xs text-slate-400 font-medium">
-              <!-- Mini Strip Statistik & Laju Tren Hidrologi -->
-              <div class="flex items-center space-x-1.5 text-[10px] font-mono">
-                <span id="chart-stat-max" class="px-2 py-0.5 rounded-md bg-slate-950/80 border border-white/10 text-rose-400 font-bold tabular-nums" title="Ketinggian Air Maksimum">Max: -- cm</span>
-                <span id="chart-stat-avg" class="px-2 py-0.5 rounded-md bg-slate-950/80 border border-white/10 text-cyan-300 font-bold tabular-nums" title="Rata-rata Ketinggian Air">Avg: -- cm</span>
-                <span id="chart-stat-trend" class="px-2 py-0.5 rounded-md bg-slate-950/80 border border-white/10 text-emerald-400 font-bold tabular-nums flex items-center space-x-0.5" title="Laju Tren Ketinggian Air">
-                  <span id="chart-stat-trend-icon">→</span>
-                  <span id="chart-stat-trend-text">Stabil</span>
-                </span>
+            <div class="flex items-center flex-wrap gap-2 text-xs">
+              <!-- Map Style Toggle: Radar Gelap vs Satelit -->
+              <div class="flex items-center bg-slate-950/80 p-0.5 rounded-lg border border-white/10 text-[11px] font-semibold">
+                <button id="map-btn-radar" type="button" onclick="setMapLayer('radar')" class="px-2.5 py-1 rounded-md bg-cyan-500/20 text-cyan-400 border border-cyan-500/30 transition-all flex items-center space-x-1 focus:outline-none">
+                  <i data-lucide="radar" class="w-3 h-3"></i>
+                  <span>Radar Gelap</span>
+                </button>
+                <button id="map-btn-sat" type="button" onclick="setMapLayer('satellite')" class="px-2.5 py-1 rounded-md text-slate-400 hover:text-slate-200 transition-all flex items-center space-x-1 focus:outline-none">
+                  <i data-lucide="globe" class="w-3 h-3"></i>
+                  <span>Satelit</span>
+                </button>
               </div>
 
-              <!-- Range Filter Buttons (Google Finance / Crypto Style) -->
-              <div class="flex items-center space-x-1 bg-slate-950/70 p-1 rounded-xl border border-white/10 text-[11px] font-bold">
-                <button id="chart-btn-live" onclick="setTelemetryRange('live')" class="chart-range-btn px-2.5 py-1 rounded-lg bg-cyan-500/20 text-cyan-400 border border-cyan-500/30 transition-all focus:outline-none">Live (30)</button>
-                <button id="chart-btn-1h" onclick="setTelemetryRange('1h')" class="chart-range-btn px-2.5 py-1 rounded-lg text-slate-400 hover:text-slate-200 transition-all focus:outline-none">1 Jam</button>
-                <button id="chart-btn-24h" onclick="setTelemetryRange('24h')" class="chart-range-btn px-2.5 py-1 rounded-lg text-slate-400 hover:text-slate-200 transition-all focus:outline-none">24 Jam</button>
-              </div>
-
-              <div class="hidden sm:flex items-center space-x-2.5">
-                <div class="flex items-center space-x-1">
-                  <span class="w-2 h-2 rounded-full bg-cyan-400"></span>
-                  <span class="text-[11px]">Air</span>
-                </div>
-                <div class="flex items-center space-x-1">
-                  <span class="w-2 h-2 rounded-full bg-amber-500"></span>
-                  <span class="text-[11px]">Waspada</span>
-                </div>
-                <div class="flex items-center space-x-1">
-                  <span class="w-2 h-2 rounded-full bg-red-500"></span>
-                  <span class="text-[11px]">Bahaya</span>
-                </div>
-              </div>
+              <button type="button" onclick="resetMapBounds()" class="px-2.5 py-1 rounded-lg bg-slate-900/80 hover:bg-slate-800 text-[11px] font-semibold text-slate-300 border border-white/10 transition-all flex items-center space-x-1 focus:outline-none">
+                <i data-lucide="crosshair" class="w-3.5 h-3.5 text-cyan-400"></i>
+                <span>Fokus Pos</span>
+              </button>
+              <span id="map-posts-counter" class="text-[11px] font-mono text-cyan-400 font-bold px-2 py-0.5 rounded-md bg-cyan-950/40 border border-cyan-500/20 whitespace-nowrap">3 Pos Terdaftar</span>
             </div>
           </div>
 
-          <!-- Canvas Container with Responsive Height -->
-          <div class="relative w-full h-64 md:h-72">
-            <canvas id="telemetry-chart"></canvas>
+          <!-- Map Canvas Container (h-[340px] lg:h-[380px]) -->
+          <div class="relative w-full h-[340px] lg:h-[380px] rounded-xl overflow-hidden border border-white/10 shadow-inner bg-[#03050a] flex-1">
+            <div id="station-map" class="w-full h-full relative z-10"></div>
           </div>
         </div>
 
-        <!-- Recent Alerts Mini-Feed (1/3) -->
-        <div class="lg:col-span-1 glass-card p-5 rounded-2xl space-y-3 flex flex-col justify-between reveal-on-scroll">
+        <!-- Recent Alerts Mini-Feed (lg:col-span-5) -->
+        <div class="lg:col-span-5 glass-card p-5 rounded-2xl space-y-3 flex flex-col justify-between reveal-on-scroll">
           <div>
             <div class="flex items-center justify-between pb-2.5 border-b border-white/10">
               <div class="flex items-center space-x-2">
                 <i data-lucide="bell" class="w-4 h-4 text-amber-400 stroke-[1.75]"></i>
-                <h3 class="text-sm font-extrabold text-slate-100">Aktivitas & Peringatan</h3>
+                <h3 class="text-sm font-extrabold text-slate-100">Aktivitas &amp; Peringatan</h3>
               </div>
               <span class="text-[10px] font-semibold text-slate-400">Terbaru</span>
             </div>
 
             <!-- Mini Feed Container -->
-            <div id="dashboard-recent-alerts" class="space-y-2 mt-3 overflow-y-auto max-h-60 pr-1">
+            <div id="dashboard-recent-alerts" class="space-y-2 mt-3 overflow-y-auto max-h-[290px] lg:max-h-[330px] pr-1">
               <div class="text-xs text-slate-500 text-center py-6">Memuat aktivitas peringatan...</div>
             </div>
           </div>
 
           <div class="pt-3 border-t border-white/10">
-            <button onclick="switchView('log')" class="w-full py-2 rounded-xl bg-slate-900/80 hover:bg-slate-800 text-xs font-bold text-cyan-400 border border-white/10 transition-all flex items-center justify-center space-x-1.5">
+            <button onclick="switchView('log')" class="w-full py-2.5 rounded-xl bg-slate-900/80 hover:bg-slate-800 text-xs font-bold text-cyan-400 border border-white/10 transition-all flex items-center justify-center space-x-1.5">
               <span>Buka Seluruh Riwayat Log</span>
               <i data-lucide="arrow-right" class="w-3.5 h-3.5 stroke-[2]"></i>
             </button>
           </div>
         </div>
+      </div>
 
+      <!-- Baris 4: Real-Time Water Level Chart (Full-Width) -->
+      <div class="glass-card p-5 rounded-2xl space-y-3 flex flex-col justify-between reveal-on-scroll">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-2 border-b border-white/5">
+          <div class="flex items-center space-x-2">
+            <i data-lucide="activity" class="w-4 h-4 text-cyan-400 stroke-[1.75]"></i>
+            <h3 class="text-sm font-extrabold text-slate-100">Grafik Ketinggian Air Real-Time</h3>
+          </div>
+          
+          <div class="flex flex-wrap items-center gap-2 text-xs text-slate-400 font-medium">
+            <!-- Mini Strip Statistik & Laju Tren Hidrologi -->
+            <div class="flex items-center space-x-1.5 text-[10px] font-mono">
+              <span id="chart-stat-max" class="px-2 py-0.5 rounded-md bg-slate-950/80 border border-white/10 text-rose-400 font-bold tabular-nums" title="Ketinggian Air Maksimum">Max: -- cm</span>
+              <span id="chart-stat-avg" class="px-2 py-0.5 rounded-md bg-slate-950/80 border border-white/10 text-cyan-300 font-bold tabular-nums" title="Rata-rata Ketinggian Air">Avg: -- cm</span>
+              <span id="chart-stat-trend" class="px-2 py-0.5 rounded-md bg-slate-950/80 border border-white/10 text-emerald-400 font-bold tabular-nums flex items-center space-x-0.5" title="Laju Tren Ketinggian Air">
+                <span id="chart-stat-trend-icon">→</span>
+                <span id="chart-stat-trend-text">Stabil</span>
+              </span>
+            </div>
+
+            <!-- Range Filter Buttons (Google Finance / Crypto Style) -->
+            <div class="flex items-center space-x-1 bg-slate-950/70 p-1 rounded-xl border border-white/10 text-[11px] font-bold">
+              <button id="chart-btn-live" onclick="setTelemetryRange('live')" class="chart-range-btn px-2.5 py-1 rounded-lg bg-cyan-500/20 text-cyan-400 border border-cyan-500/30 transition-all focus:outline-none">Live (30)</button>
+              <button id="chart-btn-1h" onclick="setTelemetryRange('1h')" class="chart-range-btn px-2.5 py-1 rounded-lg text-slate-400 hover:text-slate-200 transition-all focus:outline-none">1 Jam</button>
+              <button id="chart-btn-24h" onclick="setTelemetryRange('24h')" class="chart-range-btn px-2.5 py-1 rounded-lg text-slate-400 hover:text-slate-200 transition-all focus:outline-none">24 Jam</button>
+            </div>
+
+            <div class="hidden sm:flex items-center space-x-2.5">
+              <div class="flex items-center space-x-1">
+                <span class="w-2 h-2 rounded-full bg-cyan-400"></span>
+                <span class="text-[11px]">Air</span>
+              </div>
+              <div class="flex items-center space-x-1">
+                <span class="w-2 h-2 rounded-full bg-amber-500"></span>
+                <span class="text-[11px]">Waspada</span>
+              </div>
+              <div class="flex items-center space-x-1">
+                <span class="w-2 h-2 rounded-full bg-red-500"></span>
+                <span class="text-[11px]">Bahaya</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Canvas Container with Responsive Height -->
+        <div class="relative w-full h-64 md:h-72">
+          <canvas id="telemetry-chart"></canvas>
+        </div>
       </div>
 
       <!-- Live Open-Meteo Weather Detailed Card & 24h Forecast Strip -->
@@ -1719,12 +1784,66 @@
       <div class="flex items-center justify-between">
         <div>
           <h2 class="text-lg font-black text-white">Daftar Pos Pemantauan Banjir</h2>
-          <p class="text-xs text-slate-400">Arsitektur multi-pos: Node Hardware ESP32 & Node Simulasi Realistis</p>
+          <p class="text-xs text-slate-400">Arsitektur multi-pos: Node Hardware ESP32 &amp; Node Simulasi Realistis</p>
         </div>
         <button onclick="renderPostsList()" class="px-3 py-1.5 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-xs font-semibold text-slate-300 border border-white/10 flex items-center space-x-1.5 transition-all">
           <i data-lucide="refresh-cw" class="w-3.5 h-3.5 stroke-[1.75]"></i>
           <span>Segarkan</span>
         </button>
+      </div>
+
+      <!-- Summary Bar with 3 Statistics -->
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 reveal-on-scroll">
+        <!-- Stat 1: Total Stasiun -->
+        <div class="glass-card p-3.5 rounded-2xl flex items-center space-x-3">
+          <div class="p-2.5 rounded-xl bg-cyan-500/10 border border-cyan-500/20 text-cyan-400 shrink-0">
+            <i data-lucide="radio-tower" class="w-4 h-4 stroke-[1.75]"></i>
+          </div>
+          <div class="min-w-0 flex-1">
+            <div class="text-[10px] text-slate-400 font-bold uppercase tracking-wider">TOTAL STASIUN</div>
+            <div class="flex items-baseline space-x-1.5">
+              <span id="posts-summary-total" class="text-base font-black text-white font-mono tabular-nums">0</span>
+              <span class="text-[11px] text-slate-400">Pos Terdaftar</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Stat 2: Konektivitas -->
+        <div class="glass-card p-3.5 rounded-2xl flex items-center space-x-3">
+          <div class="p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 shrink-0">
+            <i data-lucide="wifi" class="w-4 h-4 stroke-[1.75]"></i>
+          </div>
+          <div class="min-w-0 flex-1">
+            <div class="text-[10px] text-slate-400 font-bold uppercase tracking-wider">KONEKTIVITAS POS</div>
+            <div id="posts-summary-conn" class="text-sm font-bold text-slate-200">
+              <span class="text-emerald-400 font-mono font-black" id="posts-summary-online">0</span> Online • <span class="text-slate-400 font-mono font-black" id="posts-summary-offline">0</span> Terputus
+            </div>
+          </div>
+        </div>
+
+        <!-- Stat 3: Air Tertinggi Saat Ini -->
+        <div class="glass-card p-3.5 rounded-2xl flex items-center space-x-3">
+          <div class="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-400 shrink-0">
+            <i data-lucide="ruler" class="w-4 h-4 stroke-[1.75]"></i>
+          </div>
+          <div class="min-w-0 flex-1">
+            <div class="text-[10px] text-slate-400 font-bold uppercase tracking-wider">AIR TERTINGGI SAAT INI</div>
+            <div class="flex items-baseline space-x-1.5">
+              <span id="posts-summary-peak" class="text-base font-black text-white font-mono tabular-nums">0.0 cm</span>
+              <span id="posts-summary-peak-node" class="text-[11px] text-amber-400 truncate max-w-[120px]">(-)</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Quick Filter Bar -->
+      <div class="flex items-center justify-between gap-2 reveal-on-scroll">
+        <div class="flex items-center space-x-1.5 bg-slate-950/70 p-1 rounded-xl border border-white/10 text-xs font-semibold">
+          <button id="posts-filter-all" onclick="setPostsFilter('all')" class="px-3 py-1.5 rounded-lg bg-cyan-500/20 text-cyan-400 border border-cyan-500/30 transition-all focus:outline-none">Semua (<span id="posts-filter-count-all">0</span>)</button>
+          <button id="posts-filter-online" onclick="setPostsFilter('online')" class="px-3 py-1.5 rounded-lg text-slate-400 hover:text-slate-200 transition-all focus:outline-none">Online (<span id="posts-filter-count-online">0</span>)</button>
+          <button id="posts-filter-offline" onclick="setPostsFilter('offline')" class="px-3 py-1.5 rounded-lg text-slate-400 hover:text-slate-200 transition-all focus:outline-none">Terputus (<span id="posts-filter-count-offline">0</span>)</button>
+        </div>
+        <span class="text-xs text-slate-400 hidden sm:inline">Pembaruan otomatis via WebSocket</span>
       </div>
 
       <div id="posts-list-cards" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 reveal-on-scroll">

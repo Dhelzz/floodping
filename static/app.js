@@ -33,6 +33,7 @@ const state = {
   stationHistory: {},
   currentLogs: [],
   perfMode: 'ultra',
+  postsFilter: 'all',
   visualPreviewActive: false,
   visualPreviewData: { water: 24.0, rain: 10.0 }
 };
@@ -727,7 +728,7 @@ function animateNumber(element, start, end, duration = 400, decimals = 1) {
   requestAnimationFrame(step);
 }
 
-// Sliding Morph Pill on Desktop Navbar (GPU Transform 120Hz/144Hz Sub-pixel Smooth with Liquid Droplet Stretch)
+// Sliding Morph Pill on Desktop Navbar (GPU Transform 120Hz/144Hz Sub-pixel Smooth with Liquid-Jelly Squish)
 function updateNavSlidingPill(activeBtn) {
   const pill = document.getElementById('nav-sliding-pill');
   if (!pill || !activeBtn) return;
@@ -743,17 +744,21 @@ function updateNavSlidingPill(activeBtn) {
   const targetW = activeBtn.offsetWidth;
   const targetH = activeBtn.offsetHeight;
 
-  // Ultra 120Hz Mode: Liquid Droplet Stretch & Snap Animation
+  // Ultra 120Hz Mode: Liquid-Jelly Squish Mid-Flight & Expanding Water Ripple Ring
   if (state.perfMode === 'ultra' && pill.dataset.lastX !== undefined) {
     const prevX = parseFloat(pill.dataset.lastX);
     const deltaX = targetX - prevX;
     if (Math.abs(deltaX) > 15) {
-      // Elongate horizontally in motion direction for 160ms, then snap smoothly
+      // Squishes dramatically mid-flight: scale3d(1.36, 0.74, 1) for 220ms, bounces elastically scale3d(0.92, 1.08, 1) for 180ms -> scale3d(1, 1, 1)
       pill.style.transformOrigin = deltaX > 0 ? 'left center' : 'right center';
-      pill.style.transform = `translate3d(${targetX}px, ${targetY}px, 0) scale3d(1.18, 0.88, 1)`;
+      pill.style.transform = `translate3d(${targetX}px, ${targetY}px, 0) scale3d(1.36, 0.74, 1)`;
+      createNavDropRing(activeBtn);
       setTimeout(() => {
-        pill.style.transform = `translate3d(${targetX}px, ${targetY}px, 0) scale3d(1, 1, 1)`;
-      }, 160);
+        pill.style.transform = `translate3d(${targetX}px, ${targetY}px, 0) scale3d(0.92, 1.08, 1)`;
+        setTimeout(() => {
+          pill.style.transform = `translate3d(${targetX}px, ${targetY}px, 0) scale3d(1, 1, 1)`;
+        }, 180);
+      }, 220);
       pill.style.width = `${targetW}px`;
       pill.style.height = `${targetH}px`;
       pill.style.opacity = '1';
@@ -768,6 +773,17 @@ function updateNavSlidingPill(activeBtn) {
   pill.style.height = `${targetH}px`;
   pill.style.opacity = '1';
   pill.dataset.lastX = targetX;
+}
+
+// Spawns expanding water ripple ring on active navbar target
+function createNavDropRing(activeBtn) {
+  if (!activeBtn) return;
+  const existing = activeBtn.querySelector('.nav-drop-ring');
+  if (existing) existing.remove();
+  const ring = document.createElement('div');
+  ring.className = 'nav-drop-ring';
+  activeBtn.appendChild(ring);
+  setTimeout(() => ring.remove(), 600);
 }
 
 // Sliding Morph Pill on Settings Sub-Tabs
@@ -845,7 +861,7 @@ function triggerCardAssembly(target) {
       card.style.removeProperty('--assemble-idx');
     };
     card.addEventListener('animationend', cleanUp, { once: true });
-    setTimeout(cleanUp, (delayIdx * 48) + 600); // safety fallback
+    setTimeout(cleanUp, (delayIdx * 70) + 850); // safety fallback (720ms duration + 70ms stagger)
   }
 }
 
@@ -974,7 +990,7 @@ function switchSettingsTab(tabName) {
 }
 
 // Pedometer / Speedometer Sweep Ignition Animation (Zero-Sweep on Load & Select Post)
-function triggerPedometerSweep(duration = 680) {
+function triggerPedometerSweep(duration = 950) {
   const elWater = document.getElementById('metric-water-level');
   const elWaterBar = document.getElementById('metric-water-bar');
   const elWaterPct = document.getElementById('metric-water-pct') || document.getElementById('metric-water-percent');
@@ -998,7 +1014,7 @@ function triggerPedometerSweep(duration = 680) {
   if (waveGroup) { waveGroup.setAttribute('transform', 'translate(0, 105)'); }
   if (pctEl) { pctEl.textContent = '0%'; }
 
-  // Step 2: Next frame, sweep up simultaneously to actual live telemetry values over 680ms
+  // Step 2: Next frame, sweep up simultaneously to actual live telemetry values over 950ms
   requestAnimationFrame(() => {
     requestAnimationFrame(() => {
       updateDashboardHero(duration);
@@ -1019,7 +1035,7 @@ function selectPost(deviceId) {
 
   triggerCardAssembly(assemblyTargets);
 
-  triggerPedometerSweep(680);
+  triggerPedometerSweep(950);
   updateStationStrip();
   loadTelemetryChart(deviceId);
   if (window.updateMapSelection) {
@@ -2367,7 +2383,7 @@ function handleWebSocketMessage(msg) {
     state.isAlarmActive = !!msg.is_alarm_active;
 
     updateStationStrip();
-    triggerPedometerSweep(680);
+    triggerPedometerSweep(950);
     updateWeatherWidget(msg.weather);
     loadTelemetryChart(state.selectedPost);
     updateKpiBar();
@@ -2457,7 +2473,42 @@ function handleWebSocketMessage(msg) {
   }
 }
 
-// Render "Daftar Pos" (Stations List View)
+// Quick Filter for Stations View ('all' | 'online' | 'offline')
+function setPostsFilter(filter) {
+  state.postsFilter = filter;
+  ['all', 'online', 'offline'].forEach(f => {
+    const btn = document.getElementById(`posts-filter-${f}`);
+    if (btn) {
+      if (f === filter) {
+        btn.className = 'px-3 py-1.5 rounded-lg bg-cyan-500/20 text-cyan-400 border border-cyan-500/30 transition-all focus:outline-none';
+      } else {
+        btn.className = 'px-3 py-1.5 rounded-lg text-slate-400 hover:text-slate-200 transition-all focus:outline-none';
+      }
+    }
+  });
+  renderPostsList();
+}
+
+// Focus Post on Map (Switches to dashboard, selects post, scrolls to map, flies to post marker with zoom 16, and opens popup)
+function focusPostOnMap(deviceId) {
+  selectPost(deviceId);
+  switchView('dashboard');
+  setTimeout(() => {
+    const mapCard = document.getElementById('station-map');
+    if (mapCard) {
+      mapCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+    if (window.floodMap && window.stationMarkers && window.stationMarkers[deviceId]) {
+      const marker = window.stationMarkers[deviceId];
+      window.floodMap.flyTo(marker.getLatLng(), 16, { animate: true, duration: 1.2 });
+      setTimeout(() => {
+        marker.openPopup();
+      }, 600);
+    }
+  }, 150);
+}
+
+// Render "Daftar Pos" (Stations List View with Mini Liquid Bar, Sparkline, and Top Status Aura)
 async function renderPostsList() {
   const container = document.getElementById('posts-list-cards');
   if (!container) return;
@@ -2466,16 +2517,101 @@ async function renderPostsList() {
     const resp = await fetch('/api/v1/posts');
     const posts = await resp.json();
 
-    let html = '';
+    // Calculate Summary Statistics
+    const totalStations = posts.length;
+    let onlineCount = 0;
+    let offlineCount = 0;
+    let peakWater = -1;
+    let peakNode = '-';
+
     posts.forEach(p => {
-      const badge = getStatusBadge(p.status);
+      const isDummy = p.type === 'dummy';
+      const isRealOnline = isDummy ? true : !!p.is_online;
+      if (isRealOnline) {
+        onlineCount++;
+      } else {
+        offlineCount++;
+      }
+      const t = p.telemetry || state.telemetry[p.device_id] || {};
+      const waterVal = t.tinggi_air !== undefined ? Number(t.tinggi_air) : 0;
+      if (waterVal > peakWater) {
+        peakWater = waterVal;
+        peakNode = p.device_id;
+      }
+    });
+
+    // Update Summary Bar
+    const elSummaryTotal = document.getElementById('posts-summary-total');
+    if (elSummaryTotal) elSummaryTotal.textContent = totalStations;
+    const elSummaryOnline = document.getElementById('posts-summary-online');
+    if (elSummaryOnline) elSummaryOnline.textContent = onlineCount;
+    const elSummaryOffline = document.getElementById('posts-summary-offline');
+    if (elSummaryOffline) elSummaryOffline.textContent = offlineCount;
+    const elSummaryPeak = document.getElementById('posts-summary-peak');
+    if (elSummaryPeak) elSummaryPeak.textContent = peakWater >= 0 ? `${peakWater.toFixed(1)} cm` : '0.0 cm';
+    const elSummaryPeakNode = document.getElementById('posts-summary-peak-node');
+    if (elSummaryPeakNode) elSummaryPeakNode.textContent = peakNode !== '-' ? `(${peakNode})` : '(-)';
+
+    // Update Quick Filter Counts
+    const elFilterAll = document.getElementById('posts-filter-count-all');
+    if (elFilterAll) elFilterAll.textContent = totalStations;
+    const elFilterOnline = document.getElementById('posts-filter-count-online');
+    if (elFilterOnline) elFilterOnline.textContent = onlineCount;
+    const elFilterOffline = document.getElementById('posts-filter-count-offline');
+    if (elFilterOffline) elFilterOffline.textContent = offlineCount;
+
+    // Filter posts according to current filter
+    const activeFilter = state.postsFilter || 'all';
+    const filteredPosts = posts.filter(p => {
+      const isDummy = p.type === 'dummy';
+      const isRealOnline = isDummy ? true : !!p.is_online;
+      if (activeFilter === 'online') return isRealOnline;
+      if (activeFilter === 'offline') return !isRealOnline;
+      return true;
+    });
+
+    if (filteredPosts.length === 0) {
+      container.innerHTML = `<div class="col-span-full text-center text-slate-500 py-10 text-xs">Tidak ada pos pemantauan dengan filter "${activeFilter}".</div>`;
+      return;
+    }
+
+    let html = '';
+    filteredPosts.forEach(p => {
       const isDummy = p.type === 'dummy';
       const isOverride = !!state.overrides[p.device_id] || !!p.override;
       const isRealOnline = isDummy ? true : !!p.is_online;
-      const t = p.telemetry || {};
+      const t = p.telemetry || state.telemetry[p.device_id] || {};
+      const status = isRealOnline || isOverride ? (p.status || t.status || 'AMAN') : 'OFFLINE';
+      const badge = getStatusBadge(status);
+
+      // Top Status Aura Glow Border
+      const auraClass = status === 'BAHAYA' 
+        ? 'border-t-2 border-t-rose-500/80 shadow-[0_-4px_16px_-2px_rgba(244,63,94,0.35)]'
+        : status === 'WASPADA'
+        ? 'border-t-2 border-t-amber-500/80 shadow-[0_-4px_16px_-2px_rgba(245,158,11,0.35)]'
+        : status === 'SIAGA'
+        ? 'border-t-2 border-t-sky-500/80 shadow-[0_-4px_16px_-2px_rgba(14,165,233,0.35)]'
+        : status === 'AMAN'
+        ? 'border-t-2 border-t-emerald-500/80 shadow-[0_-4px_16px_-2px_rgba(16,185,129,0.3)]'
+        : 'border-t-2 border-t-slate-500/50 shadow-[0_-4px_16px_-2px_rgba(100,116,139,0.2)]';
+
+      // Mini Water Level Visual (Liquid Progress Bar + Waspada & Bahaya markers)
+      const waterVal = t.tinggi_air !== undefined ? Math.max(0, Number(t.tinggi_air)) : 0;
+      const maxSensor = Number(p.d0) || 150;
+      const waterPct = Math.min(100, Math.max(0, (waterVal / maxSensor) * 100));
+      const waspadaPct = Math.min(100, (30 / maxSensor) * 100);
+      const bahayaPct = Math.min(100, (60 / maxSensor) * 100);
+      const barColor = status === 'BAHAYA' ? 'bg-gradient-to-r from-amber-500 to-rose-500 shadow-[0_0_8px_rgba(244,63,94,0.5)]'
+                     : status === 'WASPADA' ? 'bg-gradient-to-r from-sky-400 to-amber-400 shadow-[0_0_8px_rgba(245,158,11,0.5)]'
+                     : status === 'SIAGA' ? 'bg-gradient-to-r from-cyan-400 to-sky-400 shadow-[0_0_8px_rgba(14,165,233,0.5)]'
+                     : 'bg-gradient-to-r from-emerald-400 to-cyan-400 shadow-[0_0_8px_rgba(16,185,129,0.4)]';
+
+      // Mini SVG Wave / Dynamic Trend Sparkline
+      const waveAmplitude = status === 'BAHAYA' ? 4 : status === 'WASPADA' ? 3 : 2;
+      const waveColor = status === 'BAHAYA' ? '#f43f5e' : status === 'WASPADA' ? '#fbbf24' : status === 'SIAGA' ? '#38bdf8' : '#34d399';
 
       html += `
-        <div class="glass-card p-4 sm:p-5 rounded-2xl flex flex-col justify-between space-y-3.5 hover:border-cyan-500/30 transition-all duration-300 group">
+        <div class="glass-card ${auraClass} p-4 sm:p-5 rounded-2xl flex flex-col justify-between space-y-3.5 hover:border-cyan-500/30 transition-all duration-300 group">
           <!-- Card Header -->
           <div class="space-y-2">
             <div class="flex items-center justify-between gap-2">
@@ -2499,6 +2635,34 @@ async function renderPostsList() {
                 <span class="truncate">${p.lat}, ${p.lon} • d0: ${p.d0} cm</span>
               </p>
             </div>
+
+            <!-- Mini Water Level Visual (Liquid Progress Bar + Markers + Sparkline) -->
+            <div class="space-y-1.5 pt-1.5">
+              <div class="flex items-center justify-between text-[10px] text-slate-400">
+                <span class="flex items-center space-x-1">
+                  <i data-lucide="waves" class="w-3 h-3 text-cyan-400"></i>
+                  <span>Level: <b class="text-white font-mono">${waterVal.toFixed(1)} cm</b> (${waterPct.toFixed(0)}%)</span>
+                </span>
+                <span class="text-[9px] font-mono text-slate-500">Kapasitas: ${maxSensor} cm</span>
+              </div>
+              <div class="relative w-full h-2 rounded-full bg-slate-950/80 border border-white/10 overflow-hidden shadow-inner">
+                <div class="h-full rounded-full ${barColor} transition-all duration-500" style="width: ${waterPct}%;"></div>
+                <div class="absolute top-0 bottom-0 w-0.5 bg-amber-400/80 z-10" style="left: ${waspadaPct}%;" title="Batas Waspada (30cm)"></div>
+                <div class="absolute top-0 bottom-0 w-0.5 bg-rose-500/90 z-10" style="left: ${bahayaPct}%;" title="Batas Bahaya (60cm)"></div>
+              </div>
+              <!-- Mini SVG Wave Sparkline -->
+              <div class="pt-0.5 flex items-center justify-between text-[9px] text-slate-500">
+                <span class="flex items-center space-x-1">
+                  <span class="w-1.5 h-1.5 rounded-full ${isRealOnline ? 'bg-emerald-400 animate-pulse' : 'bg-slate-500'}"></span>
+                  <span>Tren Hidrologi</span>
+                </span>
+                <div class="w-20 h-3 flex items-center">
+                  <svg class="w-full h-full overflow-visible" viewBox="0 0 80 12" fill="none">
+                    <path d="M 0 6 Q 10 ${6 - waveAmplitude} 20 6 T 40 6 T 60 6 T 80 6" stroke="${waveColor}" stroke-width="1.6" stroke-linecap="round" fill="none" />
+                  </svg>
+                </div>
+              </div>
+            </div>
           </div>
 
           <!-- 2x2 Bento Metric Grid -->
@@ -2510,7 +2674,7 @@ async function renderPostsList() {
                 <span>Tinggi Air</span>
               </div>
               <div class="flex items-baseline space-x-1">
-                <span class="text-base sm:text-lg font-black font-mono text-cyan-400 tabular-nums">${t.tinggi_air !== undefined ? t.tinggi_air.toFixed(1) : '--'}</span>
+                <span class="text-base sm:text-lg font-black font-mono text-cyan-400 tabular-nums">${t.tinggi_air !== undefined ? Number(t.tinggi_air).toFixed(1) : '--'}</span>
                 <span class="text-[10px] font-medium text-slate-400">cm</span>
               </div>
             </div>
@@ -2522,7 +2686,7 @@ async function renderPostsList() {
                 <span>Hujan</span>
               </div>
               <div class="flex items-baseline space-x-1">
-                <span class="text-base sm:text-lg font-black font-mono text-sky-400 tabular-nums">${t.hujan_persen !== undefined ? t.hujan_persen.toFixed(0) : '--'}</span>
+                <span class="text-base sm:text-lg font-black font-mono text-sky-400 tabular-nums">${t.hujan_persen !== undefined ? Number(t.hujan_persen).toFixed(0) : '--'}</span>
                 <span class="text-[10px] font-medium text-slate-400">%</span>
               </div>
             </div>
@@ -2534,7 +2698,7 @@ async function renderPostsList() {
                 <span>Suhu</span>
               </div>
               <div class="flex items-baseline space-x-1">
-                <span class="text-base sm:text-lg font-black font-mono text-slate-200 tabular-nums">${t.suhu !== undefined ? t.suhu.toFixed(1) : '--'}</span>
+                <span class="text-base sm:text-lg font-black font-mono text-slate-200 tabular-nums">${t.suhu !== undefined ? Number(t.suhu).toFixed(1) : '--'}</span>
                 <span class="text-[10px] font-medium text-slate-400">°C</span>
               </div>
             </div>
@@ -2546,21 +2710,22 @@ async function renderPostsList() {
                 <span>Lembap</span>
               </div>
               <div class="flex items-baseline space-x-1">
-                <span class="text-base sm:text-lg font-black font-mono text-slate-200 tabular-nums">${t.kelembapan !== undefined ? t.kelembapan.toFixed(0) : '--'}</span>
+                <span class="text-base sm:text-lg font-black font-mono text-slate-200 tabular-nums">${t.kelembapan !== undefined ? Number(t.kelembapan).toFixed(0) : '--'}</span>
                 <span class="text-[10px] font-medium text-slate-400">%</span>
               </div>
             </div>
           </div>
 
-          <!-- Card Footer -->
-          <div class="flex items-center justify-between pt-2.5 border-t border-white/10 text-xs">
-            <button type="button" onclick="selectPost('${p.device_id}'); switchView('dashboard');" class="font-bold text-cyan-400 hover:text-cyan-300 flex items-center space-x-1.5 transition-all focus:outline-none">
+          <!-- Card Footer with 2 Action Buttons -->
+          <div class="flex items-center justify-between pt-2.5 border-t border-white/10 text-xs gap-2">
+            <button type="button" onclick="focusPostOnMap('${p.device_id}')" class="px-2.5 py-1.5 rounded-xl bg-slate-900/80 hover:bg-slate-800 border border-white/10 hover:border-cyan-500/30 text-[11px] font-semibold text-slate-300 hover:text-white flex items-center space-x-1.5 transition-all focus:outline-none shrink-0 shadow-sm">
+              <i data-lucide="crosshair" class="w-3.5 h-3.5 text-cyan-400"></i>
+              <span>Fokus di Peta</span>
+            </button>
+            <button type="button" onclick="selectPost('${p.device_id}'); switchView('dashboard');" class="px-3 py-1.5 rounded-xl bg-cyan-600/20 hover:bg-cyan-600/30 border border-cyan-500/30 text-[11px] font-bold text-cyan-300 flex items-center space-x-1.5 transition-all focus:outline-none shadow-sm">
               <span>Buka Dashboard</span>
               <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
             </button>
-            <div class="text-[10px] text-slate-400 font-medium">
-              ${p.override ? `<span class="text-amber-400 font-semibold">Simulasi: ${p.override}</span>` : '<span class="text-slate-500">Otomatis</span>'}
-            </div>
           </div>
         </div>
       `;

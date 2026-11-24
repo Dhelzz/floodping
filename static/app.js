@@ -32,7 +32,9 @@ const state = {
   pushSubscription: null,
   stationHistory: {},
   currentLogs: [],
-  perfMode: 'ultra'
+  perfMode: 'ultra',
+  visualPreviewActive: false,
+  visualPreviewData: { water: 24.0, rain: 10.0 }
 };
 
 // ==========================================
@@ -725,7 +727,7 @@ function animateNumber(element, start, end, duration = 400, decimals = 1) {
   requestAnimationFrame(step);
 }
 
-// Sliding Morph Pill on Desktop Navbar (GPU Transform 120Hz/144Hz Sub-pixel Smooth)
+// Sliding Morph Pill on Desktop Navbar (GPU Transform 120Hz/144Hz Sub-pixel Smooth with Liquid Droplet Stretch)
 function updateNavSlidingPill(activeBtn) {
   const pill = document.getElementById('nav-sliding-pill');
   if (!pill || !activeBtn) return;
@@ -735,10 +737,37 @@ function updateNavSlidingPill(activeBtn) {
     }, 50);
     return;
   }
-  pill.style.transform = `translate3d(${activeBtn.offsetLeft}px, ${activeBtn.offsetTop}px, 0)`;
-  pill.style.width = `${activeBtn.offsetWidth}px`;
-  pill.style.height = `${activeBtn.offsetHeight}px`;
+
+  const targetX = activeBtn.offsetLeft;
+  const targetY = activeBtn.offsetTop;
+  const targetW = activeBtn.offsetWidth;
+  const targetH = activeBtn.offsetHeight;
+
+  // Ultra 120Hz Mode: Liquid Droplet Stretch & Snap Animation
+  if (state.perfMode === 'ultra' && pill.dataset.lastX !== undefined) {
+    const prevX = parseFloat(pill.dataset.lastX);
+    const deltaX = targetX - prevX;
+    if (Math.abs(deltaX) > 15) {
+      // Elongate horizontally in motion direction for 160ms, then snap smoothly
+      pill.style.transformOrigin = deltaX > 0 ? 'left center' : 'right center';
+      pill.style.transform = `translate3d(${targetX}px, ${targetY}px, 0) scale3d(1.18, 0.88, 1)`;
+      setTimeout(() => {
+        pill.style.transform = `translate3d(${targetX}px, ${targetY}px, 0) scale3d(1, 1, 1)`;
+      }, 160);
+      pill.style.width = `${targetW}px`;
+      pill.style.height = `${targetH}px`;
+      pill.style.opacity = '1';
+      pill.dataset.lastX = targetX;
+      return;
+    }
+  }
+
+  pill.style.transformOrigin = 'center center';
+  pill.style.transform = `translate3d(${targetX}px, ${targetY}px, 0) scale3d(1, 1, 1)`;
+  pill.style.width = `${targetW}px`;
+  pill.style.height = `${targetH}px`;
   pill.style.opacity = '1';
+  pill.dataset.lastX = targetX;
 }
 
 // Sliding Morph Pill on Settings Sub-Tabs
@@ -796,7 +825,8 @@ function triggerCardAssembly(target) {
     return;
   }
 
-  const maxCards = Math.min(cards.length, 10);
+  // Support up to 16 cards (including Bento climate card #11) with capped delay
+  const maxCards = Math.min(cards.length, 16);
   for (let i = 0; i < maxCards; i++) {
     const card = cards[i];
     // Strip any lingering inline styles that could lock :hover or scroll reveal
@@ -804,7 +834,8 @@ function triggerCardAssembly(target) {
     card.style.removeProperty('transform');
     card.style.removeProperty('transition');
 
-    card.style.setProperty('--assemble-idx', i);
+    const delayIdx = Math.min(i, 11);
+    card.style.setProperty('--assemble-idx', delayIdx);
     card.classList.remove('card-assemble');
     void card.offsetWidth; // synchronous reflow
     card.classList.add('card-assemble');
@@ -814,7 +845,7 @@ function triggerCardAssembly(target) {
       card.style.removeProperty('--assemble-idx');
     };
     card.addEventListener('animationend', cleanUp, { once: true });
-    setTimeout(cleanUp, (i * 65) + 600); // safety fallback
+    setTimeout(cleanUp, (delayIdx * 48) + 600); // safety fallback
   }
 }
 
@@ -942,7 +973,40 @@ function switchSettingsTab(tabName) {
   }
 }
 
-// Select Monitoring Station (with Clean 60fps CSS Keyframe Assembly)
+// Pedometer / Speedometer Sweep Ignition Animation (Zero-Sweep on Load & Select Post)
+function triggerPedometerSweep(duration = 680) {
+  const elWater = document.getElementById('metric-water-level');
+  const elWaterBar = document.getElementById('metric-water-bar');
+  const elWaterPct = document.getElementById('metric-water-pct') || document.getElementById('metric-water-percent');
+  const elRain = document.getElementById('metric-rain-percent');
+  const elRainBar = document.getElementById('metric-rain-bar');
+  const elTemp = document.getElementById('metric-temperature');
+  const elHum = document.getElementById('metric-humidity');
+  const arcEl = document.getElementById('radial-gauge-arc');
+  const waveGroup = document.getElementById('liquid-wave-group');
+  const pctEl = document.getElementById('radial-gauge-pct');
+
+  // Step 1: Instant zero-out for 1 animation frame
+  if (elWater) { elWater.textContent = '0.0'; elWater.dataset.val = 0; }
+  if (elWaterBar) { elWaterBar.style.width = '0%'; }
+  if (elWaterPct) { elWaterPct.textContent = '0% dari kapasitas sensor'; }
+  if (elRain) { elRain.textContent = '0'; elRain.dataset.val = 0; }
+  if (elRainBar) { elRainBar.style.width = '0%'; }
+  if (elTemp) { elTemp.textContent = '0.0'; elTemp.dataset.val = 0; }
+  if (elHum) { elHum.textContent = '0'; elHum.dataset.val = 0; }
+  if (arcEl) { arcEl.style.strokeDashoffset = '301.6'; }
+  if (waveGroup) { waveGroup.setAttribute('transform', 'translate(0, 105)'); }
+  if (pctEl) { pctEl.textContent = '0%'; }
+
+  // Step 2: Next frame, sweep up simultaneously to actual live telemetry values over 680ms
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      updateDashboardHero(duration);
+    });
+  });
+}
+
+// Select Monitoring Station (with Clean 60fps CSS Keyframe Assembly & Pedometer Sweep)
 function selectPost(deviceId) {
   state.selectedPost = deviceId;
 
@@ -955,7 +1019,7 @@ function selectPost(deviceId) {
 
   triggerCardAssembly(assemblyTargets);
 
-  updateDashboardHero();
+  triggerPedometerSweep(680);
   updateStationStrip();
   loadTelemetryChart(deviceId);
   if (window.updateMapSelection) {
@@ -1027,7 +1091,12 @@ function updateStationStrip() {
 }
 
 // Update Selected Post Hero Banner & Metrics (Zero-out disconnected hardware)
-function updateDashboardHero() {
+function updateDashboardHero(duration = 450) {
+  if (state.visualPreviewActive) {
+    renderVisualPreviewState();
+    return;
+  }
+
   const pid = state.selectedPost;
   const pInfo = state.posts[pid] || { name: pid };
   const tData = state.telemetry[pid] || {};
@@ -1113,11 +1182,11 @@ function updateDashboardHero() {
   updateContextualInsight(pInfo, tData, hasActiveData, status, d0, batas_waspada, batas_bahaya);
 
   // Update Radial Arc Gauge + Animated Liquid Wave
-  updateRadialWaterGauge(hasActiveData ? (tData.tinggi_air || 0) : 0, d0, status, hasActiveData);
+  updateRadialWaterGauge(hasActiveData ? (tData.tinggi_air || 0) : 0, d0, status, hasActiveData, duration);
 
   if (!hasActiveData) {
     // Zero-out disconnected hardware node without active override
-    if (elWater) animateNumber(elWater, elWater.dataset.val || 0, 0, 350, 1);
+    if (elWater) animateNumber(elWater, elWater.dataset.val || 0, 0, duration, 1);
     if (elWaterPct) elWaterPct.textContent = `0% (Node Terputus / Standby)`;
     if (elWaterBar) {
       elWaterBar.style.width = `0%`;
@@ -1128,7 +1197,7 @@ function updateDashboardHero() {
       elUltrasonicBadge.innerHTML = `<i data-lucide="circle-slash" class="w-3.5 h-3.5 stroke-[1.75]"></i><span>Ultrasonik Standby / Mati</span>`;
       lucide.createIcons({ root: elUltrasonicBadge });
     }
-    if (elRain) animateNumber(elRain, elRain.dataset.val || 0, 0, 350, 0);
+    if (elRain) animateNumber(elRain, elRain.dataset.val || 0, 0, duration, 0);
     if (elRainStatus) elRainStatus.textContent = 'Sensor Terputus (Standby)';
     if (elRainBar) elRainBar.style.width = '0%';
     const elRainValid = document.getElementById('metric-rain-valid');
@@ -1137,8 +1206,8 @@ function updateDashboardHero() {
       elRainValid.innerHTML = '<span>— Standby</span>';
       lucide.createIcons({ root: elRainValid });
     }
-    if (elTemp) animateNumber(elTemp, elTemp.dataset.val || 0, 0, 350, 1);
-    if (elHum) animateNumber(elHum, elHum.dataset.val || 0, 0, 350, 0);
+    if (elTemp) animateNumber(elTemp, elTemp.dataset.val || 0, 0, duration, 1);
+    if (elHum) animateNumber(elHum, elHum.dataset.val || 0, 0, duration, 0);
     if (elUpdated) elUpdated.textContent = 'Terputus (>15 detik)';
   } else {
     // Live online metrics
@@ -1146,7 +1215,7 @@ function updateDashboardHero() {
     const waterPercent = Math.min(100, Math.max(0, (waterLevel / d0) * 100));
 
     // Smooth count-up on numeric water level readout
-    if (elWater) animateNumber(elWater, elWater.dataset.val !== undefined ? elWater.dataset.val : 0, waterLevel, 450, 1);
+    if (elWater) animateNumber(elWater, elWater.dataset.val !== undefined ? elWater.dataset.val : 0, waterLevel, duration, 1);
     if (elWaterPct) elWaterPct.textContent = `${waterPercent.toFixed(0)}% dari kapasitas sensor (${d0} cm)`;
     if (elWaterBar) {
       elWaterBar.style.width = `${waterPercent}%`;
@@ -1159,7 +1228,7 @@ function updateDashboardHero() {
     }
 
     const rainPct = tData.hujan_persen !== undefined ? Number(tData.hujan_persen) : 0.0;
-    if (elRain) animateNumber(elRain, elRain.dataset.val !== undefined ? elRain.dataset.val : 0, rainPct, 450, 0);
+    if (elRain) animateNumber(elRain, elRain.dataset.val !== undefined ? elRain.dataset.val : 0, rainPct, duration, 0);
     if (elRainBar) elRainBar.style.width = `${Math.min(100, Math.max(0, rainPct)).toFixed(0)}%`;
     if (elRainStatus) {
       if (rainPct > 70) elRainStatus.textContent = 'Hujan Deras';
@@ -1187,8 +1256,8 @@ function updateDashboardHero() {
       lucide.createIcons({ root: elRainValid });
     }
 
-    if (elTemp && tData.suhu !== undefined) animateNumber(elTemp, elTemp.dataset.val !== undefined ? elTemp.dataset.val : 0, Number(tData.suhu), 450, 1);
-    if (elHum && tData.kelembapan !== undefined) animateNumber(elHum, elHum.dataset.val !== undefined ? elHum.dataset.val : 0, Number(tData.kelembapan), 450, 0);
+    if (elTemp && tData.suhu !== undefined) animateNumber(elTemp, elTemp.dataset.val !== undefined ? elTemp.dataset.val : 0, Number(tData.suhu), duration, 1);
+    if (elHum && tData.kelembapan !== undefined) animateNumber(elHum, elHum.dataset.val !== undefined ? elHum.dataset.val : 0, Number(tData.kelembapan), duration, 0);
     if (elUpdated) elUpdated.textContent = tData.timestamp || 'Menunggu data...';
   }
 
@@ -1199,7 +1268,7 @@ function updateDashboardHero() {
 // -------------------------------------------------------------
 // RADIAL ARC GAUGE + ANIMATED LIQUID WAVE INDICATOR
 // -------------------------------------------------------------
-function updateRadialWaterGauge(waterLevel, d0, status, hasActiveData) {
+function updateRadialWaterGauge(waterLevel, d0, status, hasActiveData, duration = 800) {
   const arcEl = document.getElementById('radial-gauge-arc');
   const pctEl = document.getElementById('radial-gauge-pct');
   const statusEl = document.getElementById('radial-gauge-status');
@@ -1214,6 +1283,11 @@ function updateRadialWaterGauge(waterLevel, d0, status, hasActiveData) {
 
   // Arc circumference: 2 * PI * 48 = 301.6
   const circumference = 301.6;
+  const sec = (duration / 1000).toFixed(2);
+  arcEl.style.transition = `stroke-dashoffset ${sec}s cubic-bezier(0.16, 1, 0.3, 1), stroke 0.4s ease`;
+  if (waveGroup) {
+    waveGroup.style.transition = `transform ${sec}s cubic-bezier(0.16, 1, 0.3, 1)`;
+  }
   // Subtle minimum glow arc (2.5%) when active data is present so gauge looks alive even at low levels (e.g. 0.2cm)
   const visualPct = hasActiveData ? Math.min(100, Math.max(2.5, pct)) : 0;
   const offset = circumference - (visualPct / 100) * circumference;
@@ -2282,6 +2356,8 @@ function connectWebSocket() {
 }
 
 function handleWebSocketMessage(msg) {
+  pulseTelemetryWave();
+
   if (msg.type === 'INITIAL_STATE') {
     dismissPreloader();
     state.posts = msg.posts || {};
@@ -2291,7 +2367,7 @@ function handleWebSocketMessage(msg) {
     state.isAlarmActive = !!msg.is_alarm_active;
 
     updateStationStrip();
-    updateDashboardHero();
+    triggerPedometerSweep(680);
     updateWeatherWidget(msg.weather);
     loadTelemetryChart(state.selectedPost);
     updateKpiBar();
@@ -4697,12 +4773,178 @@ function setGraphicsMode(mode, showNotification = true) {
 window.setGraphicsMode = setGraphicsMode;
 window.togglePerfMenu = togglePerfMenu;
 
+// Live Telemetry Pulse Wave Trigger
+function pulseTelemetryWave() {
+  const wave = document.getElementById('telemetry-ekg-wave');
+  if (!wave) return;
+  wave.classList.remove('ekg-pulse-active');
+  void wave.offsetWidth;
+  wave.classList.add('ekg-pulse-active');
+  setTimeout(() => wave.classList.remove('ekg-pulse-active'), 550);
+}
+window.pulseTelemetryWave = pulseTelemetryWave;
+
+// =============================================================
+// PREVIEW SIMULASI AIR INTERAKTIF (LOCAL HARDWARE & UI DEMO)
+// =============================================================
+
+function toggleVisualPreview(force) {
+  const bar = document.getElementById('hero-visual-preview-bar');
+  const btn = document.getElementById('btn-toggle-visual-test');
+  const btnText = document.getElementById('visual-test-btn-text');
+  if (!bar) return;
+
+  const willOpen = force !== undefined ? force : bar.classList.contains('hidden');
+
+  if (willOpen) {
+    state.visualPreviewActive = true;
+    bar.classList.remove('hidden');
+    if (btn) {
+      btn.className = 'px-3 py-1.5 rounded-full text-xs font-bold bg-cyan-500/25 hover:bg-cyan-500/35 border border-cyan-400 text-cyan-200 transition-all flex items-center space-x-1.5 shadow-[0_0_16px_rgba(6,182,212,0.4)] focus:outline-none shrink-0';
+    }
+    if (btnText) btnText.textContent = 'Tutup Uji';
+
+    const sliderWater = document.getElementById('preview-slider-water');
+    const sliderRain = document.getElementById('preview-slider-rain');
+    if (sliderWater) sliderWater.value = state.visualPreviewData.water;
+    if (sliderRain) sliderRain.value = state.visualPreviewData.rain;
+
+    renderVisualPreviewState();
+    showToast('Mode Uji Visual Aktif', 'Geser slider untuk simulasi ketinggian air & sensor hujan lokal.', 'info', 3000);
+  } else {
+    state.visualPreviewActive = false;
+    bar.classList.add('hidden');
+    if (btn) {
+      btn.className = 'px-3 py-1.5 rounded-full text-xs font-bold bg-slate-900/90 hover:bg-slate-800 border border-cyan-500/30 hover:border-cyan-400/60 text-cyan-300 hover:text-cyan-200 transition-all flex items-center space-x-1.5 shadow-[0_0_12px_rgba(6,182,212,0.2)] focus:outline-none shrink-0';
+    }
+    if (btnText) btnText.textContent = 'Uji Visual';
+
+    // Restore real live data
+    updateDashboardHero(500);
+    showToast('Mode Uji Ditutup', 'Dashboard kembali menampilkan telemetri stasiun live.', 'info', 2500);
+  }
+}
+
+function onVisualPreviewSliderChange() {
+  const sliderWater = document.getElementById('preview-slider-water');
+  const sliderRain = document.getElementById('preview-slider-rain');
+  if (!sliderWater || !sliderRain) return;
+
+  state.visualPreviewData.water = parseFloat(sliderWater.value) || 0;
+  state.visualPreviewData.rain = parseFloat(sliderRain.value) || 0;
+
+  renderVisualPreviewState();
+}
+
+function setVisualPreviewPreset(water, rain) {
+  state.visualPreviewData.water = Number(water);
+  state.visualPreviewData.rain = Number(rain);
+
+  const sliderWater = document.getElementById('preview-slider-water');
+  const sliderRain = document.getElementById('preview-slider-rain');
+  if (sliderWater) sliderWater.value = water;
+  if (sliderRain) sliderRain.value = rain;
+
+  renderVisualPreviewState();
+}
+
+function resetVisualPreview() {
+  setVisualPreviewPreset(24.0, 10.0);
+}
+
+function renderVisualPreviewState() {
+  const water = state.visualPreviewData.water;
+  const rain = state.visualPreviewData.rain;
+
+  const lblWater = document.getElementById('preview-slider-val-water');
+  const lblRain = document.getElementById('preview-slider-val-rain');
+  if (lblWater) lblWater.textContent = water.toFixed(1);
+  if (lblRain) lblRain.textContent = rain.toFixed(0);
+
+  const pid = state.selectedPost;
+  const pInfo = state.posts[pid] || {};
+  const d0 = pInfo.d0 || 150.0;
+  const batas_waspada = state.thresholds.batas_waspada || 30.0;
+  const batas_bahaya = state.thresholds.batas_bahaya || 60.0;
+
+  // Determine simulated status
+  let status = 'AMAN';
+  if (water >= batas_bahaya) {
+    status = 'BAHAYA';
+  } else if (water >= batas_waspada || rain >= 70) {
+    status = 'WASPADA';
+  } else if (water >= (batas_waspada * 0.7) || rain >= 35) {
+    status = 'SIAGA';
+  }
+
+  const badge = getStatusBadge(status);
+
+  // Update hero status badge
+  const elStatusBadge = document.getElementById('hero-status-badge');
+  if (elStatusBadge) {
+    elStatusBadge.className = `inline-flex items-center space-x-2 px-4 py-1.5 rounded-full border text-sm font-extrabold ${badge.badgeBg} ${badge.glow}`;
+    elStatusBadge.innerHTML = `
+      <i data-lucide="${badge.icon}" class="w-4 h-4 stroke-[2]"></i>
+      <span>STATUS: ${status} (SIMULASI)</span>
+    `;
+    lucide.createIcons({ root: elStatusBadge });
+  }
+
+  // Update ambient background glow
+  document.body.dataset.globalStatus = status;
+
+  // Update Radial Arc Gauge + Animated Liquid Wave
+  updateRadialWaterGauge(water, d0, status, true, 260);
+
+  // Update Hero River Capacity Bar
+  const waterPercent = Math.min(100, Math.max(0, (water / d0) * 100));
+  const elWater = document.getElementById('metric-water-level');
+  const elWaterPct = document.getElementById('metric-water-pct') || document.getElementById('metric-water-percent');
+  const elWaterBar = document.getElementById('metric-water-bar');
+  if (elWater) {
+    elWater.textContent = water.toFixed(1);
+    elWater.dataset.val = water;
+  }
+  if (elWaterPct) elWaterPct.textContent = `${waterPercent.toFixed(0)}% dari kapasitas sensor (${d0} cm)`;
+  if (elWaterBar) {
+    elWaterBar.style.width = `${waterPercent}%`;
+    elWaterBar.className = `h-full rounded-full transition-all duration-300 ${badge.color} ${badge.glow}`;
+  }
+
+  // Update Rain Card
+  const elRain = document.getElementById('metric-rain-percent');
+  const elRainBar = document.getElementById('metric-rain-bar');
+  const elRainStatus = document.getElementById('metric-rain-status');
+  if (elRain) {
+    elRain.textContent = rain.toFixed(0);
+    elRain.dataset.val = rain;
+  }
+  if (elRainBar) elRainBar.style.width = `${Math.min(100, Math.max(0, rain)).toFixed(0)}%`;
+  if (elRainStatus) {
+    if (rain > 70) elRainStatus.textContent = 'Hujan Deras (Simulasi)';
+    else if (rain > 35) elRainStatus.textContent = 'Hujan Sedang (Simulasi)';
+    else if (rain > 15) elRainStatus.textContent = 'Gerimis (Simulasi)';
+    else elRainStatus.textContent = 'Tidak Ada Hujan (Simulasi)';
+  }
+
+  // Update context insight
+  const insightText = document.getElementById('hero-insight-text');
+  if (insightText) {
+    insightText.textContent = `[Mode Uji] Ketinggian ${water.toFixed(1)} cm (${waterPercent.toFixed(0)}% kapasitas), Hujan ${rain.toFixed(0)}% -> Status ${status}`;
+  }
+}
+
+window.toggleVisualPreview = toggleVisualPreview;
+window.onVisualPreviewSliderChange = onVisualPreviewSliderChange;
+window.setVisualPreviewPreset = setVisualPreviewPreset;
+window.resetVisualPreview = resetVisualPreview;
+
 // Window Load Bootstrap
 window.addEventListener('DOMContentLoaded', () => {
   // Check active operator auth session on load
   checkAuthStatus();
 
-  // 2026 Liquid Glass Cursor Spotlight Tracker
+  // 2026 Liquid Glass Cursor Spotlight Tracker + 3D Glass Tilt in Ultra Mode
   document.addEventListener('mousemove', (e) => {
     if (state.perfMode === 'lite') return;
     const card = e.target.closest('.glass-card');
@@ -4710,6 +4952,31 @@ window.addEventListener('DOMContentLoaded', () => {
     const rect = card.getBoundingClientRect();
     card.style.setProperty('--mouse-x', `${e.clientX - rect.left}px`);
     card.style.setProperty('--mouse-y', `${e.clientY - rect.top}px`);
+
+    // Subtle 3D Glass Tilt for Ultra 120Hz mode on Hero & Bento cards (max 2deg)
+    if (state.perfMode === 'ultra' && card.closest('#hero-station-card, #hero-bento-metrics')) {
+      const centerX = rect.left + rect.width / 2;
+      const centerY = rect.top + rect.height / 2;
+      const mouseX = e.clientX - centerX;
+      const mouseY = e.clientY - centerY;
+      const rotateX = (-(mouseY / (rect.height / 2)) * 2).toFixed(2);
+      const rotateY = ((mouseX / (rect.width / 2)) * 2).toFixed(2);
+
+      requestAnimationFrame(() => {
+        card.style.transform = `perspective(1000px) rotateX(${rotateX}deg) rotateY(${rotateY}deg) translateZ(0)`;
+      });
+    }
+  }, { passive: true });
+
+  // Reset 3D Tilt smoothly on pointer leave
+  document.addEventListener('pointerout', (e) => {
+    if (state.perfMode !== 'ultra') return;
+    const card = e.target.closest && e.target.closest('.glass-card');
+    if (card && card.closest('#hero-station-card, #hero-bento-metrics')) {
+      if (!card.contains(e.relatedTarget)) {
+        card.style.transform = '';
+      }
+    }
   }, { passive: true });
 
   // Navigation event listeners
@@ -4731,14 +4998,6 @@ window.addEventListener('DOMContentLoaded', () => {
   // Initialize Graphics & Performance Mode (Tier: Ultra 120Hz / Balanced 60Hz / Lite)
   const initialPerfMode = getStoredGraphicsMode();
   setGraphicsMode(initialPerfMode, false);
-
-  // Close header performance menu on outside click
-  document.addEventListener('click', (e) => {
-    const perfWrapper = document.getElementById('header-perf-wrapper');
-    if (perfWrapper && !perfWrapper.contains(e.target)) {
-      togglePerfMenu(true);
-    }
-  });
 
   // Safety fallback for Preloader dismissal
   setTimeout(dismissPreloader, 850);

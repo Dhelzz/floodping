@@ -34,8 +34,7 @@ const state = {
   currentLogs: [],
   perfMode: 'ultra',
   postsFilter: 'all',
-  visualPreviewActive: false,
-  visualPreviewData: { water: 24.0, rain: 10.0 }
+  sidebarCollapsed: localStorage.getItem('fp_sidebar_collapsed') === 'true'
 };
 
 // ==========================================
@@ -728,7 +727,7 @@ function animateNumber(element, start, end, duration = 400, decimals = 1) {
   requestAnimationFrame(step);
 }
 
-// Sliding Morph Pill on Desktop Navbar (GPU Transform 120Hz/144Hz Sub-pixel Smooth with Liquid-Jelly Squish)
+// Sliding Morph Pill on Desktop Navbar (Crisp Symmetrical Glass Pill with 220ms Liquid Stretch)
 function updateNavSlidingPill(activeBtn) {
   const pill = document.getElementById('nav-sliding-pill');
   if (!pill || !activeBtn) return;
@@ -744,31 +743,34 @@ function updateNavSlidingPill(activeBtn) {
   const targetW = activeBtn.offsetWidth;
   const targetH = activeBtn.offsetHeight;
 
-  // Ultra 120Hz Mode: Liquid-Jelly Squish Mid-Flight & Expanding Water Ripple Ring
+  if (pill._squishTimer) {
+    clearTimeout(pill._squishTimer);
+    pill._squishTimer = null;
+  }
+
+  // Ultra 120Hz Mode: Liquid Stretch only during 220ms tab transition, then snaps crisp to scale(1, 1)
   if (state.perfMode === 'ultra' && pill.dataset.lastX !== undefined) {
     const prevX = parseFloat(pill.dataset.lastX);
     const deltaX = targetX - prevX;
     if (Math.abs(deltaX) > 15) {
-      // Squishes dramatically mid-flight: scale3d(1.36, 0.74, 1) for 220ms, bounces elastically scale3d(0.92, 1.08, 1) for 180ms -> scale3d(1, 1, 1)
       pill.style.transformOrigin = deltaX > 0 ? 'left center' : 'right center';
-      pill.style.transform = `translate3d(${targetX}px, ${targetY}px, 0) scale3d(1.36, 0.74, 1)`;
-      createNavDropRing(activeBtn);
-      setTimeout(() => {
-        pill.style.transform = `translate3d(${targetX}px, ${targetY}px, 0) scale3d(0.92, 1.08, 1)`;
-        setTimeout(() => {
-          pill.style.transform = `translate3d(${targetX}px, ${targetY}px, 0) scale3d(1, 1, 1)`;
-        }, 180);
-      }, 220);
+      pill.style.transform = `translate3d(${targetX}px, ${targetY}px, 0) scaleX(1.28) scaleY(0.80)`;
       pill.style.width = `${targetW}px`;
       pill.style.height = `${targetH}px`;
       pill.style.opacity = '1';
       pill.dataset.lastX = targetX;
+      createNavDropRing(activeBtn);
+      pill._squishTimer = setTimeout(() => {
+        pill.style.transformOrigin = 'center center';
+        pill.style.transform = `translate3d(${targetX}px, ${targetY}px, 0) scale(1, 1)`;
+        pill._squishTimer = null;
+      }, 220);
       return;
     }
   }
 
   pill.style.transformOrigin = 'center center';
-  pill.style.transform = `translate3d(${targetX}px, ${targetY}px, 0) scale3d(1, 1, 1)`;
+  pill.style.transform = `translate3d(${targetX}px, ${targetY}px, 0) scale(1, 1)`;
   pill.style.width = `${targetW}px`;
   pill.style.height = `${targetH}px`;
   pill.style.opacity = '1';
@@ -932,11 +934,7 @@ function switchView(viewName) {
   if (viewName === 'dashboard') {
     updateKpiBar();
     fetchDashboardRecentAlerts();
-    setTimeout(() => {
-      if (window.floodMap) {
-        window.floodMap.invalidateSize();
-      }
-    }, 120);
+    requestAnimationFrame(() => renderDesktopSidebar());
   } else if (viewName === 'log') {
     fetchLogs();
   } else if (viewName === 'settings') {
@@ -947,6 +945,13 @@ function switchView(viewName) {
     fetchAuditLogs();
   } else if (viewName === 'posts') {
     renderPostsList();
+    initOrUpdateStationMap();
+    setTimeout(() => {
+      if (window.floodMap) window.floodMap.invalidateSize();
+    }, 120);
+    setTimeout(() => {
+      if (window.floodMap) window.floodMap.invalidateSize();
+    }, 360);
   }
 }
 
@@ -1104,15 +1109,178 @@ function updateStationStrip() {
 
   container.innerHTML = html;
   lucide.createIcons({ root: container });
+  renderDesktopSidebar();
 }
 
-// Update Selected Post Hero Banner & Metrics (Zero-out disconnected hardware)
-function updateDashboardHero(duration = 450) {
-  if (state.visualPreviewActive) {
-    renderVisualPreviewState();
+// Toggle Desktop Floating Glassy Sidebar Collapse (w-64 <-> w-[68px])
+function toggleDesktopSidebar() {
+  state.sidebarCollapsed = !state.sidebarCollapsed;
+  localStorage.setItem('fp_sidebar_collapsed', state.sidebarCollapsed ? 'true' : 'false');
+  applySidebarCollapsedState();
+  renderDesktopSidebar();
+}
+
+function applySidebarCollapsedState() {
+  const sidebar = document.getElementById('desktop-station-sidebar');
+  const titleWrap = document.getElementById('sidebar-title-wrap');
+  const footerInfo = document.getElementById('sidebar-footer-info');
+  const headerRow = document.getElementById('sidebar-header-row');
+  const collapseBtn = document.getElementById('btn-sidebar-collapse');
+  if (!sidebar) return;
+
+  if (state.sidebarCollapsed) {
+    sidebar.classList.remove('w-64');
+    sidebar.classList.add('w-[68px]');
+    if (titleWrap) titleWrap.classList.add('hidden');
+    if (footerInfo) footerInfo.classList.add('hidden');
+    if (headerRow) {
+      headerRow.classList.remove('justify-between', 'px-1.5');
+      headerRow.classList.add('justify-center', 'px-0');
+    }
+    if (collapseBtn) {
+      collapseBtn.title = 'Lebarkan Sidebar';
+      collapseBtn.innerHTML = '<i data-lucide="chevron-right" class="w-3.5 h-3.5 stroke-[2.25]"></i>';
+      lucide.createIcons({ root: collapseBtn });
+    }
+  } else {
+    sidebar.classList.remove('w-[68px]');
+    sidebar.classList.add('w-64');
+    if (titleWrap) titleWrap.classList.remove('hidden');
+    if (footerInfo) footerInfo.classList.remove('hidden');
+    if (headerRow) {
+      headerRow.classList.remove('justify-center', 'px-0');
+      headerRow.classList.add('justify-between', 'px-1.5');
+    }
+    if (collapseBtn) {
+      collapseBtn.title = 'Ciutkan Sidebar';
+      collapseBtn.innerHTML = '<i data-lucide="chevron-left" class="w-3.5 h-3.5 stroke-[2.25]"></i>';
+      lucide.createIcons({ root: collapseBtn });
+    }
+  }
+}
+
+// Render Desktop Floating Glassy Sidebar Station Items + Sliding Active Glass Bar
+function renderDesktopSidebar() {
+  const itemsWrap = document.getElementById('desktop-sidebar-items');
+  const pill = document.getElementById('desktop-sidebar-active-pill');
+  const countEl = document.getElementById('sidebar-total-count');
+  if (!itemsWrap) return;
+
+  const postIds = Object.keys(state.posts);
+  if (countEl) countEl.textContent = `${postIds.length} Pos Terdaftar`;
+
+  if (postIds.length === 0) {
+    itemsWrap.innerHTML = '<div class="text-[11px] text-slate-500 text-center py-4">Belum ada pos</div>';
+    if (pill) pill.style.opacity = '0';
     return;
   }
 
+  if (!state.selectedPost || !state.posts[state.selectedPost]) {
+    state.selectedPost = postIds[0];
+  }
+
+  let html = '';
+  postIds.forEach(pid => {
+    const pInfo = state.posts[pid] || { name: pid };
+    const tData = state.telemetry[pid] || {};
+    const isDummy = pInfo.type === 'dummy';
+    const isOverride = !!state.overrides[pid];
+    const isHardwareOnline = !isDummy && (pInfo.is_online === true || (tData.source && ['ESP32_HTTP', 'SERIAL', 'HTTP'].includes(tData.source) && tData.status !== 'OFFLINE' && pInfo.is_online !== false));
+    const isRealOnline = isDummy || isHardwareOnline;
+    const hasActiveData = isRealOnline || isOverride;
+
+    const status = hasActiveData ? (tData.status || pInfo.status || 'AMAN') : 'OFFLINE';
+    const isSelected = state.selectedPost === pid;
+    const displayWater = hasActiveData && tData.tinggi_air !== undefined ? Number(tData.tinggi_air).toFixed(1) : '0.0';
+
+    let cleanName = pInfo.name || pid;
+    const matchPrefix = cleanName.match(/^(pos\s*\d+|pos-\d+)\s*[—–-]\s*/i);
+    if (matchPrefix) {
+      cleanName = cleanName.substring(matchPrefix[0].length).trim();
+    }
+
+    const dotClass = status === 'BAHAYA'
+      ? 'bg-rose-500 shadow-[0_0_8px_rgba(244,63,94,0.9)]'
+      : status === 'WASPADA'
+      ? 'bg-amber-400 shadow-[0_0_8px_rgba(245,158,11,0.85)]'
+      : status === 'SIAGA'
+      ? 'bg-sky-400 shadow-[0_0_8px_rgba(56,189,248,0.85)]'
+      : status === 'AMAN'
+      ? 'bg-emerald-400 shadow-[0_0_8px_rgba(16,185,129,0.85)]'
+      : 'bg-slate-500';
+
+    const statusLabel = hasActiveData ? status : 'TERPUTUS';
+    const numMatch = pid.match(/\d+/);
+    const shortNum = numMatch ? numMatch[0].padStart(2, '0') : pid.slice(0, 2).toUpperCase();
+
+    if (state.sidebarCollapsed) {
+      html += `
+        <button type="button" data-sidebar-pid="${pid}" onclick="selectPost('${pid}')"
+          class="no-tactile group relative w-full h-11 rounded-2xl flex flex-col items-center justify-center transition-colors focus:outline-none ${isSelected ? 'text-white' : 'text-slate-400 hover:text-white hover:bg-white/[0.06]'}">
+          <span class="w-2.5 h-2.5 rounded-full ${dotClass} ${hasActiveData && status === 'BAHAYA' ? 'animate-pulse' : ''}"></span>
+          <span class="text-[10px] font-mono font-bold mt-0.5 leading-none">${shortNum}</span>
+          <!-- Hover Tooltip in Collapsed Mode -->
+          <div class="pointer-events-none opacity-0 translate-x-1 group-hover:opacity-100 group-hover:translate-x-0 transition-all duration-200 absolute left-full ml-3 top-1/2 -translate-y-1/2 px-3 py-2 rounded-xl bg-slate-950/95 border border-white/15 shadow-2xl backdrop-blur-xl whitespace-nowrap z-50 text-left">
+            <div class="flex items-center space-x-2">
+              <span class="font-mono font-bold text-xs text-white">${pid}</span>
+              <span class="text-[10px] font-mono font-bold text-cyan-300">${displayWater} cm</span>
+            </div>
+            <div class="text-[10px] text-slate-400 max-w-[170px] truncate">${cleanName}</div>
+            <div class="text-[9px] font-bold mt-0.5 ${status === 'BAHAYA' ? 'text-rose-400' : status === 'WASPADA' ? 'text-amber-400' : status === 'SIAGA' ? 'text-sky-400' : status === 'AMAN' ? 'text-emerald-400' : 'text-slate-400'}">${statusLabel}</div>
+          </div>
+        </button>
+      `;
+    } else {
+      html += `
+        <button type="button" data-sidebar-pid="${pid}" onclick="selectPost('${pid}')"
+          class="no-tactile group relative w-full px-2.5 py-2 rounded-2xl flex items-center justify-between text-left transition-colors focus:outline-none ${isSelected ? 'text-white' : 'text-slate-300 hover:text-white hover:bg-white/[0.05]'}">
+          <div class="flex items-center space-x-2.5 min-w-0">
+            <span class="w-2.5 h-2.5 rounded-full shrink-0 ${dotClass} ${hasActiveData && status === 'BAHAYA' ? 'animate-pulse' : ''}"></span>
+            <div class="min-w-0">
+              <div class="flex items-center space-x-1.5">
+                <span class="font-mono font-bold text-xs text-white">${pid}</span>
+                <span class="text-[9px] font-bold px-1.5 py-0.2 rounded bg-white/5 border border-white/10 ${status === 'BAHAYA' ? 'text-rose-300' : status === 'WASPADA' ? 'text-amber-300' : status === 'SIAGA' ? 'text-sky-300' : status === 'AMAN' ? 'text-emerald-300' : 'text-slate-400'}">${statusLabel}</span>
+              </div>
+              <div class="text-[11px] text-slate-400 truncate max-w-[125px]">${cleanName}</div>
+            </div>
+          </div>
+          <div class="text-right shrink-0 ml-1.5">
+            <span class="font-mono font-black text-xs text-cyan-300 tabular-nums">${displayWater}</span>
+            <span class="text-[9px] text-slate-400 block -mt-0.5">cm</span>
+          </div>
+        </button>
+      `;
+    }
+  });
+
+  itemsWrap.innerHTML = html;
+
+  // Slide active glass bar smoothly to selected station button
+  if (pill) {
+    const activeBtn = itemsWrap.querySelector(`[data-sidebar-pid="${state.selectedPost}"]`);
+    if (activeBtn && activeBtn.offsetHeight > 0) {
+      pill.style.transform = `translate3d(0, ${activeBtn.offsetTop}px, 0)`;
+      pill.style.height = `${activeBtn.offsetHeight}px`;
+      pill.style.opacity = '1';
+    } else {
+      requestAnimationFrame(() => {
+        const retryBtn = itemsWrap.querySelector(`[data-sidebar-pid="${state.selectedPost}"]`);
+        if (retryBtn && retryBtn.offsetHeight > 0) {
+          pill.style.transform = `translate3d(0, ${retryBtn.offsetTop}px, 0)`;
+          pill.style.height = `${retryBtn.offsetHeight}px`;
+          pill.style.opacity = '1';
+        } else {
+          pill.style.opacity = '0';
+        }
+      });
+    }
+  }
+}
+
+window.toggleDesktopSidebar = toggleDesktopSidebar;
+
+// Update Selected Post Hero Banner & Metrics (Zero-out disconnected hardware)
+function updateDashboardHero(duration = 450) {
   const pid = state.selectedPost;
   const pInfo = state.posts[pid] || { name: pid };
   const tData = state.telemetry[pid] || {};
@@ -1547,7 +1715,7 @@ function setMapLayer(layerType) {
 
 function initOrUpdateStationMap() {
   const mapContainer = document.getElementById('station-map');
-  if (!mapContainer || typeof L === 'undefined') return;
+  if (!mapContainer || mapContainer.offsetWidth === 0 || typeof L === 'undefined') return;
 
   if (!window.floodMap) {
     // Center Pamulang Barat
@@ -1661,8 +1829,8 @@ function initOrUpdateStationMap() {
             <div class="font-mono text-slate-300">${p.d0 || 150} cm</div>
           </div>
         </div>
-        <button onclick="selectPost('${pid}')" class="w-full mt-2 py-1.5 rounded-lg bg-gradient-to-r from-sky-500 to-cyan-500 hover:from-sky-400 hover:to-cyan-400 text-white text-[11px] font-bold transition-all flex items-center justify-center space-x-1 shadow-md shadow-cyan-500/20">
-          <span>Pilih &amp; Fokus Pos Ini</span>
+        <button onclick="selectPost('${pid}'); switchView('dashboard');" class="w-full mt-2 py-1.5 rounded-lg bg-gradient-to-r from-sky-500 to-cyan-500 hover:from-sky-400 hover:to-cyan-400 text-white text-[11px] font-bold transition-all flex items-center justify-center space-x-1 shadow-md shadow-cyan-500/20">
+          <span>Buka di Dashboard</span>
         </button>
       </div>
     `;
@@ -1698,7 +1866,8 @@ function resetMapBounds() {
 }
 
 window.updateMapSelection = function(deviceId) {
-  if (!window.floodMap || !window.stationMarkers) return;
+  const mapContainer = document.getElementById('station-map');
+  if (!window.floodMap || !window.stationMarkers || !mapContainer || mapContainer.offsetWidth === 0) return;
   const m = window.stationMarkers[deviceId];
   if (m) {
     window.floodMap.panTo(m.getLatLng(), { animate: true, duration: 0.8 });
@@ -2489,26 +2658,33 @@ function setPostsFilter(filter) {
   renderPostsList();
 }
 
-// Focus Post on Map (Switches to dashboard, selects post, scrolls to map, flies to post marker with zoom 16, and opens popup)
+// Focus Post on Map (Scrolls smoothly to Map at top of Daftar Pos, invalidates size, flies to marker with zoom 16, and opens popup)
 function focusPostOnMap(deviceId) {
-  selectPost(deviceId);
-  switchView('dashboard');
+  state.selectedPost = deviceId;
+  updateStationStrip();
+  if (state.currentView !== 'posts') {
+    switchView('posts');
+  }
   setTimeout(() => {
-    const mapCard = document.getElementById('station-map');
+    initOrUpdateStationMap();
+    const mapCard = document.getElementById('station-map-card') || document.getElementById('station-map');
     if (mapCard) {
       mapCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
-    if (window.floodMap && window.stationMarkers && window.stationMarkers[deviceId]) {
-      const marker = window.stationMarkers[deviceId];
-      window.floodMap.flyTo(marker.getLatLng(), 16, { animate: true, duration: 1.2 });
-      setTimeout(() => {
-        marker.openPopup();
-      }, 600);
+    if (window.floodMap) {
+      window.floodMap.invalidateSize();
+      if (window.stationMarkers && window.stationMarkers[deviceId]) {
+        const marker = window.stationMarkers[deviceId];
+        window.floodMap.flyTo(marker.getLatLng(), 16, { animate: true, duration: 1.1 });
+        setTimeout(() => {
+          marker.openPopup();
+        }, 550);
+      }
     }
-  }, 150);
+  }, 140);
 }
 
-// Render "Daftar Pos" (Stations List View with Mini Liquid Bar, Sparkline, and Top Status Aura)
+// Render "Daftar Pos" (Stations List View with Mini Semi-Circular Speedometer Gauge & Top Status Aura)
 async function renderPostsList() {
   const container = document.getElementById('posts-list-cards');
   if (!container) return;
@@ -2576,7 +2752,7 @@ async function renderPostsList() {
     }
 
     let html = '';
-    filteredPosts.forEach(p => {
+    filteredPosts.forEach((p, idx) => {
       const isDummy = p.type === 'dummy';
       const isOverride = !!state.overrides[p.device_id] || !!p.override;
       const isRealOnline = isDummy ? true : !!p.is_online;
@@ -2595,25 +2771,46 @@ async function renderPostsList() {
         ? 'border-t-2 border-t-emerald-500/80 shadow-[0_-4px_16px_-2px_rgba(16,185,129,0.3)]'
         : 'border-t-2 border-t-slate-500/50 shadow-[0_-4px_16px_-2px_rgba(100,116,139,0.2)]';
 
-      // Mini Water Level Visual (Liquid Progress Bar + Waspada & Bahaya markers)
-      const waterVal = t.tinggi_air !== undefined ? Math.max(0, Number(t.tinggi_air)) : 0;
+      // Mini Semi-Circular Speedometer Gauge (180-degree SVG Arc Gauge)
+      const hasLive = isRealOnline || isOverride;
+      const waterVal = hasLive && t.tinggi_air !== undefined ? Math.max(0, Number(t.tinggi_air)) : 0;
       const maxSensor = Number(p.d0) || 150;
-      const waterPct = Math.min(100, Math.max(0, (waterVal / maxSensor) * 100));
-      const waspadaPct = Math.min(100, (30 / maxSensor) * 100);
-      const bahayaPct = Math.min(100, (60 / maxSensor) * 100);
-      const barColor = status === 'BAHAYA' ? 'bg-gradient-to-r from-amber-500 to-rose-500 shadow-[0_0_8px_rgba(244,63,94,0.5)]'
-                     : status === 'WASPADA' ? 'bg-gradient-to-r from-sky-400 to-amber-400 shadow-[0_0_8px_rgba(245,158,11,0.5)]'
-                     : status === 'SIAGA' ? 'bg-gradient-to-r from-cyan-400 to-sky-400 shadow-[0_0_8px_rgba(14,165,233,0.5)]'
-                     : 'bg-gradient-to-r from-emerald-400 to-cyan-400 shadow-[0_0_8px_rgba(16,185,129,0.4)]';
+      const waterPct = hasLive ? Math.min(100, Math.max(0, (waterVal / maxSensor) * 100)) : 0;
+      const visualPct = hasLive ? Math.min(100, Math.max(2, waterPct)) : 0;
 
-      // Mini SVG Wave / Dynamic Trend Sparkline
-      const waveAmplitude = status === 'BAHAYA' ? 4 : status === 'WASPADA' ? 3 : 2;
-      const waveColor = status === 'BAHAYA' ? '#f43f5e' : status === 'WASPADA' ? '#fbbf24' : status === 'SIAGA' ? '#38bdf8' : '#34d399';
+      const arcRadius = 56;
+      const arcLen = Math.PI * arcRadius; // ~175.93
+      const dashOffset = arcLen * (1 - visualPct / 100);
+      const theta = Math.PI * (1 - visualPct / 100);
+      const cx = 75, cy = 76;
+      const tipX = cx + arcRadius * Math.cos(theta);
+      const tipY = cy - arcRadius * Math.sin(theta);
+
+      // Threshold tick angles on 180-deg track
+      const wPct = Math.min(100, ((state.thresholds.batas_waspada || 30) / maxSensor) * 100);
+      const bPct = Math.min(100, ((state.thresholds.batas_bahaya || 60) / maxSensor) * 100);
+      const wTheta = Math.PI * (1 - wPct / 100);
+      const bTheta = Math.PI * (1 - bPct / 100);
+      const wX1 = cx + (arcRadius - 5) * Math.cos(wTheta), wY1 = cy - (arcRadius - 5) * Math.sin(wTheta);
+      const wX2 = cx + (arcRadius + 5) * Math.cos(wTheta), wY2 = cy - (arcRadius + 5) * Math.sin(wTheta);
+      const bX1 = cx + (arcRadius - 5) * Math.cos(bTheta), bY1 = cy - (arcRadius - 5) * Math.sin(bTheta);
+      const bX2 = cx + (arcRadius + 5) * Math.cos(bTheta), bY2 = cy - (arcRadius + 5) * Math.sin(bTheta);
+
+      const gaugeColor = !hasLive ? '#64748b'
+                       : status === 'BAHAYA' ? '#f43f5e'
+                       : status === 'WASPADA' ? '#fbbf24'
+                       : status === 'SIAGA' ? '#38bdf8'
+                       : '#10b981';
+      const gaugeColor2 = !hasLive ? '#475569'
+                        : status === 'BAHAYA' ? '#fb7185'
+                        : status === 'WASPADA' ? '#f59e0b'
+                        : status === 'SIAGA' ? '#06b6d4'
+                        : '#06b6d4';
 
       html += `
-        <div class="glass-card ${auraClass} p-4 sm:p-5 rounded-2xl flex flex-col justify-between space-y-3.5 hover:border-cyan-500/30 transition-all duration-300 group">
+        <div class="glass-card ${auraClass} p-4 sm:p-5 rounded-2xl flex flex-col justify-between space-y-3 hover:border-cyan-500/30 transition-all duration-300 group">
           <!-- Card Header -->
-          <div class="space-y-2">
+          <div class="space-y-1.5">
             <div class="flex items-center justify-between gap-2">
               <div class="flex items-center space-x-1.5 flex-wrap gap-y-1">
                 <span class="font-black text-base sm:text-lg font-mono text-white">${p.device_id}</span>
@@ -2635,84 +2832,65 @@ async function renderPostsList() {
                 <span class="truncate">${p.lat}, ${p.lon} • d0: ${p.d0} cm</span>
               </p>
             </div>
+          </div>
 
-            <!-- Mini Water Level Visual (Liquid Progress Bar + Markers + Sparkline) -->
-            <div class="space-y-1.5 pt-1.5">
-              <div class="flex items-center justify-between text-[10px] text-slate-400">
-                <span class="flex items-center space-x-1">
-                  <i data-lucide="waves" class="w-3 h-3 text-cyan-400"></i>
-                  <span>Level: <b class="text-white font-mono">${waterVal.toFixed(1)} cm</b> (${waterPct.toFixed(0)}%)</span>
-                </span>
-                <span class="text-[9px] font-mono text-slate-500">Kapasitas: ${maxSensor} cm</span>
+          <!-- Mini Semi-Circular Speedometer Gauge (SVG 180° Arc Gauge) -->
+          <div class="relative py-2 px-3 rounded-xl bg-slate-950/65 border border-white/10 flex flex-col items-center justify-center">
+            <svg class="w-44 h-24 overflow-visible" viewBox="0 0 150 86" fill="none">
+              <defs>
+                <linearGradient id="post-spd-grad-${idx}" x1="0%" y1="0%" x2="100%" y2="0%">
+                  <stop offset="0%" stop-color="${gaugeColor2}" />
+                  <stop offset="100%" stop-color="${gaugeColor}" />
+                </linearGradient>
+              </defs>
+              <!-- Background 180-deg Track -->
+              <path d="M 19 76 A 56 56 0 0 1 131 76" stroke="rgba(255,255,255,0.08)" stroke-width="9" stroke-linecap="round" />
+              <!-- Threshold Ticks (Waspada & Bahaya) -->
+              <line x1="${wX1.toFixed(1)}" y1="${wY1.toFixed(1)}" x2="${wX2.toFixed(1)}" y2="${wY2.toFixed(1)}" stroke="rgba(251,191,36,0.75)" stroke-width="1.8" stroke-linecap="round" />
+              <line x1="${bX1.toFixed(1)}" y1="${bY1.toFixed(1)}" x2="${bX2.toFixed(1)}" y2="${bY2.toFixed(1)}" stroke="rgba(244,63,94,0.85)" stroke-width="1.8" stroke-linecap="round" />
+              <!-- Foreground Active Speedometer Arc -->
+              <path d="M 19 76 A 56 56 0 0 1 131 76" stroke="url(#post-spd-grad-${idx})" stroke-width="9" stroke-linecap="round"
+                    stroke-dasharray="${arcLen.toFixed(2)}" stroke-dashoffset="${dashOffset.toFixed(2)}"
+                    style="transition: stroke-dashoffset 0.7s cubic-bezier(0.16,1,0.3,1); filter: drop-shadow(0 0 8px ${gaugeColor}80);" />
+              <!-- Glowing Tip Indicator / Needle Dot -->
+              ${hasLive ? `<circle cx="${tipX.toFixed(1)}" cy="${tipY.toFixed(1)}" r="4.5" fill="${gaugeColor}" stroke="#ffffff" stroke-width="1.5" style="filter: drop-shadow(0 0 6px ${gaugeColor}); transition: cx 0.7s ease, cy 0.7s ease;" />` : ''}
+            </svg>
+            <!-- Centered Water Level Readout -->
+            <div class="-mt-11 text-center pointer-events-none select-none">
+              <div class="flex items-baseline justify-center space-x-1">
+                <span class="text-2xl font-black font-mono text-white tabular-nums">${hasLive ? waterVal.toFixed(1) : '--'}</span>
+                <span class="text-xs font-bold text-slate-400">cm</span>
               </div>
-              <div class="relative w-full h-2 rounded-full bg-slate-950/80 border border-white/10 overflow-hidden shadow-inner">
-                <div class="h-full rounded-full ${barColor} transition-all duration-500" style="width: ${waterPct}%;"></div>
-                <div class="absolute top-0 bottom-0 w-0.5 bg-amber-400/80 z-10" style="left: ${waspadaPct}%;" title="Batas Waspada (30cm)"></div>
-                <div class="absolute top-0 bottom-0 w-0.5 bg-rose-500/90 z-10" style="left: ${bahayaPct}%;" title="Batas Bahaya (60cm)"></div>
-              </div>
-              <!-- Mini SVG Wave Sparkline -->
-              <div class="pt-0.5 flex items-center justify-between text-[9px] text-slate-500">
-                <span class="flex items-center space-x-1">
-                  <span class="w-1.5 h-1.5 rounded-full ${isRealOnline ? 'bg-emerald-400 animate-pulse' : 'bg-slate-500'}"></span>
-                  <span>Tren Hidrologi</span>
-                </span>
-                <div class="w-20 h-3 flex items-center">
-                  <svg class="w-full h-full overflow-visible" viewBox="0 0 80 12" fill="none">
-                    <path d="M 0 6 Q 10 ${6 - waveAmplitude} 20 6 T 40 6 T 60 6 T 80 6" stroke="${waveColor}" stroke-width="1.6" stroke-linecap="round" fill="none" />
-                  </svg>
-                </div>
+              <div class="text-[10px] font-bold tracking-wide" style="color: ${gaugeColor};">
+                ${hasLive ? `${waterPct.toFixed(0)}% dari ${maxSensor} cm` : 'SENSOR TERPUTUS'}
               </div>
             </div>
           </div>
 
-          <!-- 2x2 Bento Metric Grid -->
-          <div class="grid grid-cols-2 gap-2 text-left">
-            <!-- Box 1: Tinggi Air -->
-            <div class="p-2.5 rounded-xl bg-slate-950/60 border border-white/5 space-y-1">
-              <div class="flex items-center space-x-1.5 text-[10px] font-bold text-slate-400 uppercase">
-                <i data-lucide="waves" class="w-3 h-3 text-cyan-400"></i>
-                <span>Tinggi Air</span>
-              </div>
-              <div class="flex items-baseline space-x-1">
-                <span class="text-base sm:text-lg font-black font-mono text-cyan-400 tabular-nums">${t.tinggi_air !== undefined ? Number(t.tinggi_air).toFixed(1) : '--'}</span>
-                <span class="text-[10px] font-medium text-slate-400">cm</span>
-              </div>
-            </div>
-
-            <!-- Box 2: Hujan -->
-            <div class="p-2.5 rounded-xl bg-slate-950/60 border border-white/5 space-y-1">
-              <div class="flex items-center space-x-1.5 text-[10px] font-bold text-slate-400 uppercase">
+          <!-- Compact 3-Column Secondary Metrics (Hujan / Suhu / Lembap) -->
+          <div class="grid grid-cols-3 gap-2 text-center">
+            <div class="p-2 rounded-xl bg-slate-950/55 border border-white/5">
+              <div class="text-[9px] font-bold text-slate-400 uppercase flex items-center justify-center space-x-1">
                 <i data-lucide="cloud-rain" class="w-3 h-3 text-sky-400"></i>
                 <span>Hujan</span>
               </div>
-              <div class="flex items-baseline space-x-1">
-                <span class="text-base sm:text-lg font-black font-mono text-sky-400 tabular-nums">${t.hujan_persen !== undefined ? Number(t.hujan_persen).toFixed(0) : '--'}</span>
-                <span class="text-[10px] font-medium text-slate-400">%</span>
-              </div>
+              <div class="text-sm font-black font-mono text-sky-400 tabular-nums mt-0.5">${hasLive && t.hujan_persen !== undefined ? Number(t.hujan_persen).toFixed(0) + '%' : '--'}</div>
             </div>
 
-            <!-- Box 3: Suhu -->
-            <div class="p-2.5 rounded-xl bg-slate-950/60 border border-white/5 space-y-1">
-              <div class="flex items-center space-x-1.5 text-[10px] font-bold text-slate-400 uppercase">
+            <div class="p-2 rounded-xl bg-slate-950/55 border border-white/5">
+              <div class="text-[9px] font-bold text-slate-400 uppercase flex items-center justify-center space-x-1">
                 <i data-lucide="thermometer" class="w-3 h-3 text-amber-400"></i>
                 <span>Suhu</span>
               </div>
-              <div class="flex items-baseline space-x-1">
-                <span class="text-base sm:text-lg font-black font-mono text-slate-200 tabular-nums">${t.suhu !== undefined ? Number(t.suhu).toFixed(1) : '--'}</span>
-                <span class="text-[10px] font-medium text-slate-400">°C</span>
-              </div>
+              <div class="text-sm font-black font-mono text-slate-200 tabular-nums mt-0.5">${hasLive && t.suhu !== undefined ? Number(t.suhu).toFixed(1) + '°C' : '--'}</div>
             </div>
 
-            <!-- Box 4: Kelembapan -->
-            <div class="p-2.5 rounded-xl bg-slate-950/60 border border-white/5 space-y-1">
-              <div class="flex items-center space-x-1.5 text-[10px] font-bold text-slate-400 uppercase">
+            <div class="p-2 rounded-xl bg-slate-950/55 border border-white/5">
+              <div class="text-[9px] font-bold text-slate-400 uppercase flex items-center justify-center space-x-1">
                 <i data-lucide="droplets" class="w-3 h-3 text-indigo-400"></i>
                 <span>Lembap</span>
               </div>
-              <div class="flex items-baseline space-x-1">
-                <span class="text-base sm:text-lg font-black font-mono text-slate-200 tabular-nums">${t.kelembapan !== undefined ? Number(t.kelembapan).toFixed(0) : '--'}</span>
-                <span class="text-[10px] font-medium text-slate-400">%</span>
-              </div>
+              <div class="text-sm font-black font-mono text-slate-200 tabular-nums mt-0.5">${hasLive && t.kelembapan !== undefined ? Number(t.kelembapan).toFixed(0) + '%' : '--'}</div>
             </div>
           </div>
 
@@ -4949,199 +5127,22 @@ function pulseTelemetryWave() {
 }
 window.pulseTelemetryWave = pulseTelemetryWave;
 
-// =============================================================
-// PREVIEW SIMULASI AIR INTERAKTIF (LOCAL HARDWARE & UI DEMO)
-// =============================================================
-
-function toggleVisualPreview(force) {
-  const bar = document.getElementById('hero-visual-preview-bar');
-  const btn = document.getElementById('btn-toggle-visual-test');
-  const btnText = document.getElementById('visual-test-btn-text');
-  if (!bar) return;
-
-  const willOpen = force !== undefined ? force : bar.classList.contains('hidden');
-
-  if (willOpen) {
-    state.visualPreviewActive = true;
-    bar.classList.remove('hidden');
-    if (btn) {
-      btn.className = 'px-3 py-1.5 rounded-full text-xs font-bold bg-cyan-500/25 hover:bg-cyan-500/35 border border-cyan-400 text-cyan-200 transition-all flex items-center space-x-1.5 shadow-[0_0_16px_rgba(6,182,212,0.4)] focus:outline-none shrink-0';
-    }
-    if (btnText) btnText.textContent = 'Tutup Uji';
-
-    const sliderWater = document.getElementById('preview-slider-water');
-    const sliderRain = document.getElementById('preview-slider-rain');
-    if (sliderWater) sliderWater.value = state.visualPreviewData.water;
-    if (sliderRain) sliderRain.value = state.visualPreviewData.rain;
-
-    renderVisualPreviewState();
-    showToast('Mode Uji Visual Aktif', 'Geser slider untuk simulasi ketinggian air & sensor hujan lokal.', 'info', 3000);
-  } else {
-    state.visualPreviewActive = false;
-    bar.classList.add('hidden');
-    if (btn) {
-      btn.className = 'px-3 py-1.5 rounded-full text-xs font-bold bg-slate-900/90 hover:bg-slate-800 border border-cyan-500/30 hover:border-cyan-400/60 text-cyan-300 hover:text-cyan-200 transition-all flex items-center space-x-1.5 shadow-[0_0_12px_rgba(6,182,212,0.2)] focus:outline-none shrink-0';
-    }
-    if (btnText) btnText.textContent = 'Uji Visual';
-
-    // Restore real live data
-    updateDashboardHero(500);
-    showToast('Mode Uji Ditutup', 'Dashboard kembali menampilkan telemetri stasiun live.', 'info', 2500);
-  }
-}
-
-function onVisualPreviewSliderChange() {
-  const sliderWater = document.getElementById('preview-slider-water');
-  const sliderRain = document.getElementById('preview-slider-rain');
-  if (!sliderWater || !sliderRain) return;
-
-  state.visualPreviewData.water = parseFloat(sliderWater.value) || 0;
-  state.visualPreviewData.rain = parseFloat(sliderRain.value) || 0;
-
-  renderVisualPreviewState();
-}
-
-function setVisualPreviewPreset(water, rain) {
-  state.visualPreviewData.water = Number(water);
-  state.visualPreviewData.rain = Number(rain);
-
-  const sliderWater = document.getElementById('preview-slider-water');
-  const sliderRain = document.getElementById('preview-slider-rain');
-  if (sliderWater) sliderWater.value = water;
-  if (sliderRain) sliderRain.value = rain;
-
-  renderVisualPreviewState();
-}
-
-function resetVisualPreview() {
-  setVisualPreviewPreset(24.0, 10.0);
-}
-
-function renderVisualPreviewState() {
-  const water = state.visualPreviewData.water;
-  const rain = state.visualPreviewData.rain;
-
-  const lblWater = document.getElementById('preview-slider-val-water');
-  const lblRain = document.getElementById('preview-slider-val-rain');
-  if (lblWater) lblWater.textContent = water.toFixed(1);
-  if (lblRain) lblRain.textContent = rain.toFixed(0);
-
-  const pid = state.selectedPost;
-  const pInfo = state.posts[pid] || {};
-  const d0 = pInfo.d0 || 150.0;
-  const batas_waspada = state.thresholds.batas_waspada || 30.0;
-  const batas_bahaya = state.thresholds.batas_bahaya || 60.0;
-
-  // Determine simulated status
-  let status = 'AMAN';
-  if (water >= batas_bahaya) {
-    status = 'BAHAYA';
-  } else if (water >= batas_waspada || rain >= 70) {
-    status = 'WASPADA';
-  } else if (water >= (batas_waspada * 0.7) || rain >= 35) {
-    status = 'SIAGA';
-  }
-
-  const badge = getStatusBadge(status);
-
-  // Update hero status badge
-  const elStatusBadge = document.getElementById('hero-status-badge');
-  if (elStatusBadge) {
-    elStatusBadge.className = `inline-flex items-center space-x-2 px-4 py-1.5 rounded-full border text-sm font-extrabold ${badge.badgeBg} ${badge.glow}`;
-    elStatusBadge.innerHTML = `
-      <i data-lucide="${badge.icon}" class="w-4 h-4 stroke-[2]"></i>
-      <span>STATUS: ${status} (SIMULASI)</span>
-    `;
-    lucide.createIcons({ root: elStatusBadge });
-  }
-
-  // Update ambient background glow
-  document.body.dataset.globalStatus = status;
-
-  // Update Radial Arc Gauge + Animated Liquid Wave
-  updateRadialWaterGauge(water, d0, status, true, 260);
-
-  // Update Hero River Capacity Bar
-  const waterPercent = Math.min(100, Math.max(0, (water / d0) * 100));
-  const elWater = document.getElementById('metric-water-level');
-  const elWaterPct = document.getElementById('metric-water-pct') || document.getElementById('metric-water-percent');
-  const elWaterBar = document.getElementById('metric-water-bar');
-  if (elWater) {
-    elWater.textContent = water.toFixed(1);
-    elWater.dataset.val = water;
-  }
-  if (elWaterPct) elWaterPct.textContent = `${waterPercent.toFixed(0)}% dari kapasitas sensor (${d0} cm)`;
-  if (elWaterBar) {
-    elWaterBar.style.width = `${waterPercent}%`;
-    elWaterBar.className = `h-full rounded-full transition-all duration-300 ${badge.color} ${badge.glow}`;
-  }
-
-  // Update Rain Card
-  const elRain = document.getElementById('metric-rain-percent');
-  const elRainBar = document.getElementById('metric-rain-bar');
-  const elRainStatus = document.getElementById('metric-rain-status');
-  if (elRain) {
-    elRain.textContent = rain.toFixed(0);
-    elRain.dataset.val = rain;
-  }
-  if (elRainBar) elRainBar.style.width = `${Math.min(100, Math.max(0, rain)).toFixed(0)}%`;
-  if (elRainStatus) {
-    if (rain > 70) elRainStatus.textContent = 'Hujan Deras (Simulasi)';
-    else if (rain > 35) elRainStatus.textContent = 'Hujan Sedang (Simulasi)';
-    else if (rain > 15) elRainStatus.textContent = 'Gerimis (Simulasi)';
-    else elRainStatus.textContent = 'Tidak Ada Hujan (Simulasi)';
-  }
-
-  // Update context insight
-  const insightText = document.getElementById('hero-insight-text');
-  if (insightText) {
-    insightText.textContent = `[Mode Uji] Ketinggian ${water.toFixed(1)} cm (${waterPercent.toFixed(0)}% kapasitas), Hujan ${rain.toFixed(0)}% -> Status ${status}`;
-  }
-}
-
-window.toggleVisualPreview = toggleVisualPreview;
-window.onVisualPreviewSliderChange = onVisualPreviewSliderChange;
-window.setVisualPreviewPreset = setVisualPreviewPreset;
-window.resetVisualPreview = resetVisualPreview;
-
 // Window Load Bootstrap
 window.addEventListener('DOMContentLoaded', () => {
   // Check active operator auth session on load
   checkAuthStatus();
 
-  // 2026 Liquid Glass Cursor Spotlight Tracker + 3D Glass Tilt in Ultra Mode
+  // Apply persisted desktop sidebar collapse state
+  applySidebarCollapsedState();
+
+  // Liquid Glass Cursor Optical Sheen Tracker (Clean lens sheen without edge-warping 3D tilt)
   document.addEventListener('mousemove', (e) => {
     if (state.perfMode === 'lite') return;
-    const card = e.target.closest('.glass-card');
+    const card = e.target.closest('.glass-card, .glass-sidebar');
     if (!card) return;
     const rect = card.getBoundingClientRect();
     card.style.setProperty('--mouse-x', `${e.clientX - rect.left}px`);
     card.style.setProperty('--mouse-y', `${e.clientY - rect.top}px`);
-
-    // Subtle 3D Glass Tilt for Ultra 120Hz mode on Hero & Bento cards (max 2deg)
-    if (state.perfMode === 'ultra' && card.closest('#hero-station-card, #hero-bento-metrics')) {
-      const centerX = rect.left + rect.width / 2;
-      const centerY = rect.top + rect.height / 2;
-      const mouseX = e.clientX - centerX;
-      const mouseY = e.clientY - centerY;
-      const rotateX = (-(mouseY / (rect.height / 2)) * 2).toFixed(2);
-      const rotateY = ((mouseX / (rect.width / 2)) * 2).toFixed(2);
-
-      requestAnimationFrame(() => {
-        card.style.transform = `perspective(1000px) rotateX(${rotateX}deg) rotateY(${rotateY}deg) translateZ(0)`;
-      });
-    }
-  }, { passive: true });
-
-  // Reset 3D Tilt smoothly on pointer leave
-  document.addEventListener('pointerout', (e) => {
-    if (state.perfMode !== 'ultra') return;
-    const card = e.target.closest && e.target.closest('.glass-card');
-    if (card && card.closest('#hero-station-card, #hero-bento-metrics')) {
-      if (!card.contains(e.relatedTarget)) {
-        card.style.transform = '';
-      }
-    }
   }, { passive: true });
 
   // Navigation event listeners

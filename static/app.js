@@ -23,6 +23,7 @@ const state = {
   isAlarmActive: false,
   ws: null,
   chart: null,
+  multiChart: null,
   chartRange: 'live',
   operator: null,
   token: localStorage.getItem('fp_operator_token') || null,
@@ -945,6 +946,7 @@ function switchView(viewName) {
     fetchAuditLogs();
   } else if (viewName === 'posts') {
     renderPostsList();
+    loadMultiPostChart();
     initOrUpdateStationMap();
     setTimeout(() => {
       if (window.floodMap) window.floodMap.invalidateSize();
@@ -1656,10 +1658,10 @@ function updateContextualInsight(pInfo, tData, hasActiveData, status, d0, batas_
   }
 
   elText.textContent = text;
-  container.className = `mt-4 p-2.5 sm:px-3.5 sm:py-2 rounded-xl border flex items-center space-x-2.5 text-xs text-slate-200 transition-all duration-300 ${borderBg}`;
+  container.className = `xl:col-span-6 px-2.5 py-1.5 rounded-xl border flex items-center space-x-2 text-[11px] text-slate-200 transition-all duration-300 min-w-0 ${borderBg}`;
   if (elIcon) {
     elIcon.setAttribute('data-lucide', iconName);
-    elIcon.className = `w-4 h-4 ${badgeColor} shrink-0`;
+    elIcon.className = `w-3.5 h-3.5 ${badgeColor} shrink-0`;
     lucide.createIcons({ root: container });
   }
 }
@@ -1753,7 +1755,7 @@ function initOrUpdateStationMap() {
 
   const postIds = Object.keys(state.posts);
   const counterEl = document.getElementById('map-posts-counter');
-  if (counterEl) counterEl.textContent = `${postIds.length} Pos Terdaftar`;
+  if (counterEl) counterEl.textContent = `${postIds.length} Pos`;
 
   postIds.forEach(pid => {
     const p = state.posts[pid];
@@ -2424,6 +2426,255 @@ function appendTelemetryToChart(deviceId, reading) {
   }
 }
 
+// =============================================================
+// MULTI-NODE COMPARISON CHART (TAB DAFTAR POS)
+// =============================================================
+const MULTI_POST_FIXED_COLORS = {
+  'POS-01': '#06b6d4', // Cyan
+  'POS-02': '#818cf8', // Violet/Indigo
+  'POS-03': '#10b981'  // Emerald
+};
+const MULTI_POST_FALLBACK_COLORS = ['#f59e0b', '#f43f5e', '#38bdf8'];
+
+function getMultiPostColor(deviceId, fallbackIdx = 0) {
+  if (MULTI_POST_FIXED_COLORS[deviceId]) return MULTI_POST_FIXED_COLORS[deviceId];
+  return MULTI_POST_FALLBACK_COLORS[fallbackIdx % MULTI_POST_FALLBACK_COLORS.length];
+}
+
+// Dashed Reference Lines Plugin (Waspada 30cm & Bahaya 60cm)
+const thresholdLinesPlugin = {
+  id: 'thresholdLinesPlugin',
+  afterDatasetsDraw: (chart) => {
+    const { ctx, chartArea, scales } = chart;
+    if (!chartArea || !scales || !scales.y) return;
+    const waspada = Number(state.thresholds?.batas_waspada || 30);
+    const bahaya = Number(state.thresholds?.batas_bahaya || 60);
+
+    const drawLine = (val, color, text) => {
+      if (val < scales.y.min || val > scales.y.max) return;
+      const yPos = scales.y.getPixelForValue(val);
+      ctx.save();
+      ctx.beginPath();
+      ctx.setLineDash([5, 4]);
+      ctx.moveTo(chartArea.left, yPos);
+      ctx.lineTo(chartArea.right, yPos);
+      ctx.lineWidth = 1.25;
+      ctx.strokeStyle = color;
+      ctx.stroke();
+
+      ctx.font = '600 9px "JetBrains Mono", monospace';
+      ctx.fillStyle = color;
+      ctx.textAlign = 'right';
+      ctx.fillText(text, chartArea.right - 4, yPos - 4);
+      ctx.restore();
+    };
+
+    drawLine(waspada, 'rgba(251, 191, 36, 0.72)', `Waspada ${waspada}cm`);
+    drawLine(bahaya, 'rgba(244, 63, 94, 0.78)', `Bahaya ${bahaya}cm`);
+  }
+};
+
+window._multiChartLoadToken = 0;
+
+async function loadMultiPostChart() {
+  const canvas = document.getElementById('multi-post-chart');
+  if (!canvas || typeof Chart === 'undefined') return;
+
+  const loadToken = ++window._multiChartLoadToken;
+
+  try {
+    let postIds = Object.keys(state.posts);
+    if (postIds.length === 0) {
+      const resp = await fetch('/api/v1/posts');
+      const posts = await resp.json();
+      posts.forEach(p => { state.posts[p.device_id] = p; });
+      postIds = Object.keys(state.posts);
+    }
+    if (postIds.length === 0) return;
+
+    // Fetch last 20 readings for every registered post in parallel
+    const histories = await Promise.all(postIds.map(async (pid) => {
+      try {
+        const r = await fetch(`/api/v1/telemetry/history?device_id=${encodeURIComponent(pid)}&limit=20`);
+        const data = await r.json();
+        if (!state.stationHistory) state.stationHistory = {};
+        state.stationHistory[pid] = Array.isArray(data) ? data : [];
+        return { pid, data: state.stationHistory[pid] };
+      } catch (err) {
+        return { pid, data: (state.stationHistory && state.stationHistory[pid]) || [] };
+      }
+    }));
+
+    // Abort if a newer load request superseded this one
+    if (loadToken !== window._multiChartLoadToken) return;
+
+    // Determine longest history for shared timeline labels
+    let primaryEntry = histories.reduce((best, cur) => (cur.data.length > best.data.length ? cur : best), histories[0]);
+    const maxLen = Math.min(20, Math.max(primaryEntry.data.length, 1));
+    const labels = [];
+    for (let i = 0; i < maxLen; i++) {
+      const h = primaryEntry.data[primaryEntry.data.length - maxLen + i];
+      labels.push(h && h.timestamp ? (h.timestamp.split(' ')[1] || h.timestamp) : '--:--');
+    }
+
+    let maxObserved = 0;
+    let fallbackColorCounter = 0;
+    const datasets = histories.map(({ pid, data }) => {
+      const color = getMultiPostColor(pid, MULTI_POST_FIXED_COLORS[pid] ? 0 : fallbackColorCounter++);
+      // Align station values right-aligned to shared maxLen slots
+      const slice = data.slice(-maxLen);
+      const padCount = Math.max(0, maxLen - slice.length);
+      const values = new Array(padCount).fill(null).concat(
+        slice.map(h => {
+          const v = Number(h.tinggi_air);
+          if (!isNaN(v) && v > maxObserved) maxObserved = v;
+          return isNaN(v) ? null : v;
+        })
+      );
+
+      return {
+        label: pid,
+        _deviceId: pid,
+        data: values,
+        borderColor: color,
+        backgroundColor: color + '22',
+        borderWidth: 2.2,
+        tension: 0.35,
+        fill: false,
+        spanGaps: true,
+        pointRadius: 2,
+        pointHoverRadius: 5,
+        pointBackgroundColor: color,
+        pointBorderColor: '#0f172a',
+        pointBorderWidth: 1
+      };
+    });
+
+    const bahaya = Number(state.thresholds?.batas_bahaya || 60);
+    const niceMaxY = Math.ceil(Math.max(80, bahaya + 20, maxObserved + 10) / 20) * 20;
+
+    if (state.multiChart) {
+      state.multiChart.destroy();
+      state.multiChart = null;
+    }
+
+    const ctx = canvas.getContext('2d');
+    state.multiChart = new Chart(ctx, {
+      type: 'line',
+      data: { labels, datasets },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        animation: state.perfMode === 'lite' ? false : { duration: 400, easing: 'easeOutCubic' },
+        interaction: {
+          mode: 'index',
+          intersect: false
+        },
+        scales: {
+          x: {
+            grid: { color: 'rgba(255, 255, 255, 0.05)' },
+            ticks: { color: '#94a3b8', font: { family: 'JetBrains Mono', size: 10 }, maxTicksLimit: 6 }
+          },
+          y: {
+            min: 0,
+            max: niceMaxY,
+            grid: { color: 'rgba(255, 255, 255, 0.08)' },
+            ticks: {
+              stepSize: 20,
+              color: '#94a3b8',
+              font: { family: 'JetBrains Mono', size: 10 },
+              callback: (v) => `${v}`
+            }
+          }
+        },
+        plugins: {
+          legend: {
+            display: true,
+            position: 'top',
+            align: 'start',
+            labels: {
+              color: '#e2e8f0',
+              usePointStyle: true,
+              pointStyle: 'circle',
+              boxWidth: 8,
+              boxHeight: 8,
+              padding: 12,
+              font: { family: 'JetBrains Mono', size: 11, weight: '700' }
+            }
+          },
+          tooltip: {
+            backgroundColor: 'rgba(6, 10, 22, 0.96)',
+            borderColor: 'rgba(56, 189, 248, 0.45)',
+            borderWidth: 1,
+            titleColor: '#f8fafc',
+            bodyColor: '#e2e8f0',
+            titleFont: { family: 'Inter', weight: 'bold', size: 11 },
+            bodyFont: { family: 'JetBrains Mono', size: 11 },
+            padding: 10,
+            displayColors: true,
+            boxWidth: 8,
+            boxHeight: 8,
+            callbacks: {
+              title: (items) => (items.length ? `Waktu: ${items[0].label} WIB` : ''),
+              label: (context) => {
+                const v = context.parsed.y;
+                if (v === null || v === undefined) return `${context.dataset.label}: --`;
+                return ` ${context.dataset.label}: ${Number(v).toFixed(1)} cm`;
+              }
+            }
+          }
+        }
+      },
+      plugins: [crosshairPlugin, thresholdLinesPlugin]
+    });
+
+    // Pick first active/available station as clock driver for synchronized WS appends
+    const firstActive = postIds.find(id => isDeviceActive(id)) || postIds[0];
+    state.multiChart._primaryDeviceId = firstActive;
+  } catch (e) {
+    console.error('[MultiChart] Error loading multi-post chart:', e);
+  }
+}
+
+function appendMultiPostChart(deviceId, reading) {
+  if (!state.multiChart || state.currentView !== 'posts') return;
+
+  const chart = state.multiChart;
+  const ds = chart.data.datasets.find(d => d._deviceId === deviceId);
+  if (!ds) return;
+
+  const val = Number(reading?.tinggi_air);
+  const cleanVal = isNaN(val) ? null : val;
+  const timeLabel = reading?.timestamp ? (reading.timestamp.split(' ')[1] || reading.timestamp) : new Date().toLocaleTimeString('en-GB', { hour12: false });
+
+  // Verify primary driver is still online; fallback if disconnected
+  if (!chart._primaryDeviceId || !isDeviceActive(chart._primaryDeviceId)) {
+    const fallbackId = Object.keys(state.posts).find(id => isDeviceActive(id));
+    if (fallbackId) chart._primaryDeviceId = fallbackId;
+  }
+
+  if (deviceId === chart._primaryDeviceId) {
+    chart.data.labels.push(timeLabel);
+    if (chart.data.labels.length > 20) chart.data.labels.shift();
+
+    chart.data.datasets.forEach(d => {
+      const latest = d._deviceId === deviceId
+        ? cleanVal
+        : (state.telemetry[d._deviceId]?.tinggi_air !== undefined ? Number(state.telemetry[d._deviceId].tinggi_air) : (d.data[d.data.length - 1] ?? null));
+      d.data.push(latest);
+      if (d.data.length > 20) d.data.shift();
+    });
+  } else if (ds.data.length > 0) {
+    ds.data[ds.data.length - 1] = cleanVal;
+  }
+
+  if (cleanVal !== null && cleanVal + 10 > chart.options.scales.y.max) {
+    chart.options.scales.y.max = Math.ceil((cleanVal + 15) / 20) * 20;
+  }
+
+  chart.update('none');
+}
+
 // Mini Strip Statistik & Laju Tren Hidrologi
 function updateHydrologyTrendStrip(history) {
   const elMax = document.getElementById('chart-stat-max');
@@ -2576,7 +2827,10 @@ function handleWebSocketMessage(msg) {
     updateDashboardHero();
     updateKpiBar();
     initOrUpdateStationMap();
-    if (state.currentView === 'posts') renderPostsList();
+    if (state.currentView === 'posts') {
+      renderPostsList();
+      loadMultiPostChart();
+    }
     if (state.currentView === 'settings') {
       renderSettingsPostsManagement();
       updateSimulatorTargetDropdown();
@@ -2588,12 +2842,23 @@ function handleWebSocketMessage(msg) {
       state.posts[devId].is_online = msg.is_online;
     }
 
+    // Keep stationHistory fresh for all stations (used by multi-post chart & rate-of-rise)
+    if (!state.stationHistory) state.stationHistory = {};
+    if (!state.stationHistory[devId]) state.stationHistory[devId] = [];
+    if (devId !== state.selectedPost || !state.chart) {
+      state.stationHistory[devId].push(msg.data);
+      if (state.stationHistory[devId].length > 40) state.stationHistory[devId].shift();
+    }
+
     updateStationStrip();
     updateKpiBar();
     initOrUpdateStationMap();
     if (devId === state.selectedPost) {
       updateDashboardHero();
       appendTelemetryToChart(devId, msg.data);
+    }
+    if (state.currentView === 'posts') {
+      appendMultiPostChart(devId, msg.data);
     }
 
     if (msg.is_alarm_active && !state.isAlarmActive) {
@@ -2610,7 +2875,10 @@ function handleWebSocketMessage(msg) {
     updateDashboardHero();
     updateKpiBar();
     initOrUpdateStationMap();
-    if (state.currentView === 'posts') renderPostsList();
+    if (state.currentView === 'posts') {
+      renderPostsList();
+      loadMultiPostChart();
+    }
   } else if (msg.type === 'STATUS_TRANSITION') {
     console.log(`[Alert] ${msg.device_id} transitioned: ${msg.old_status} -> ${msg.new_status}`);
     fetchDashboardRecentAlerts();

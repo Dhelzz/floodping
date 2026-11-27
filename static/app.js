@@ -486,15 +486,22 @@ class EmergencySiren {
     }
   }
 
-  start() {
+  async start() {
     this.init();
     if (this.isPlaying) return;
-    if (this.ctx.state === 'suspended') {
-      this.ctx.resume().catch(() => {});
+    this._pendingStart = true;
+
+    if (this.ctx && this.ctx.state === 'suspended') {
+      try {
+        await this.ctx.resume();
+      } catch (e) {}
     }
+
+    if (!this._pendingStart || this.isPlaying) return;
 
     try {
       this.isPlaying = true;
+      this._pendingStart = false;
       const now = this.ctx.currentTime;
 
       // Primary Civil Defense Siren Oscillator (Sawtooth waveform for rich piercing harmonics)
@@ -549,11 +556,15 @@ class EmergencySiren {
         } catch (e) {}
       }
     } catch (e) {
+      this.isPlaying = false;
       console.warn('[Audio] Siren start blocked or error:', e);
+    } finally {
+      updateAlarmOverlayAudioButton();
     }
   }
 
   stop() {
+    this._pendingStart = false;
     if (!this.isPlaying) return;
     try {
       this.isPlaying = false;
@@ -575,14 +586,15 @@ class EmergencySiren {
 const siren = new EmergencySiren();
 
 // Distinct 2-tone radar "ping" chime for SIAGA / WASPADA warnings
-function playWarningPing() {
+async function playWarningPing() {
   try {
-    if (!siren.ctx) {
-      const AudioContext = window.AudioContext || window.webkitAudioContext;
-      siren.ctx = new AudioContext();
-    }
+    siren.init();
+    if (!siren.ctx) return;
+
     if (siren.ctx.state === 'suspended') {
-      siren.ctx.resume().catch(() => {});
+      try {
+        await siren.ctx.resume();
+      } catch (e) {}
     }
 
     const now = siren.ctx.currentTime;
@@ -592,7 +604,7 @@ function playWarningPing() {
     const gain1 = siren.ctx.createGain();
     osc1.type = 'sine';
     osc1.frequency.setValueAtTime(1200, now);
-    gain1.gain.setValueAtTime(0.28, now);
+    gain1.gain.setValueAtTime(0.32, now);
     gain1.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
 
     osc1.connect(gain1);
@@ -606,7 +618,7 @@ function playWarningPing() {
     osc2.type = 'sine';
     osc2.frequency.setValueAtTime(1760, now + 0.1);
     gain2.gain.setValueAtTime(0.001, now);
-    gain2.gain.setValueAtTime(0.32, now + 0.1);
+    gain2.gain.setValueAtTime(0.36, now + 0.1);
     gain2.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
 
     osc2.connect(gain2);
@@ -623,18 +635,66 @@ function playWarningPing() {
   }
 }
 
-// Auto-Unlock Web Audio on first user interaction
-function unlockAudioContext() {
-  if (siren && siren.ctx && siren.ctx.state === 'suspended') {
-    siren.ctx.resume().then(() => {
-      console.log('[Audio] AudioContext unlocked successfully via user gesture.');
-    }).catch(() => {});
+// Show/hide prominent manual unmute button inside BAHAYA overlay if AudioContext is still blocked
+function updateAlarmOverlayAudioButton() {
+  const btn = document.getElementById('btn-alarm-enable-audio');
+  if (!btn) return;
+  const overlay = document.getElementById('emergency-alarm-overlay');
+  const isOverlayVisible = overlay && !overlay.classList.contains('hidden');
+  const isRunning = siren && siren.ctx && siren.ctx.state === 'running';
+  if (isOverlayVisible && !isRunning) {
+    btn.classList.remove('hidden');
+  } else {
+    btn.classList.add('hidden');
   }
-  document.removeEventListener('pointerdown', unlockAudioContext);
-  document.removeEventListener('click', unlockAudioContext);
 }
-document.addEventListener('pointerdown', unlockAudioContext, { once: true });
-document.addEventListener('click', unlockAudioContext, { once: true });
+
+async function enableAlarmSirenAudio() {
+  await unlockAudioContext();
+  if (!siren.isPlaying) {
+    await siren.start();
+  } else if (siren.ctx && siren.ctx.state === 'suspended') {
+    try {
+      await siren.ctx.resume();
+    } catch (e) {}
+  }
+  updateAlarmOverlayAudioButton();
+}
+window.enableAlarmSirenAudio = enableAlarmSirenAudio;
+
+// Auto-Unlock Web Audio on first user interaction (Android / iOS Safari / Desktop Chrome)
+async function unlockAudioContext() {
+  try {
+    siren.init();
+    if (!siren.ctx) return;
+
+    if (siren.ctx.state === 'suspended') {
+      await siren.ctx.resume();
+    }
+
+    // Play 1-sample silent buffer so iOS/Android genuinely unlock hardware audio playback
+    try {
+      const silentBuffer = siren.ctx.createBuffer(1, 1, 22050);
+      const bufferSource = siren.ctx.createBufferSource();
+      bufferSource.buffer = silentBuffer;
+      bufferSource.connect(siren.ctx.destination);
+      bufferSource.start(0);
+    } catch (bufErr) {}
+
+    if (siren.ctx.state === 'running') {
+      document.removeEventListener('pointerdown', unlockAudioContext);
+      document.removeEventListener('touchstart', unlockAudioContext);
+      document.removeEventListener('keydown', unlockAudioContext);
+      updateAlarmOverlayAudioButton();
+      console.log('[Audio] AudioContext unlocked & running via user gesture.');
+    }
+  } catch (e) {
+    console.warn('[Audio] AudioContext unlock deferred:', e);
+  }
+}
+document.addEventListener('pointerdown', unlockAudioContext, { passive: true });
+document.addEventListener('touchstart', unlockAudioContext, { passive: true });
+document.addEventListener('keydown', unlockAudioContext);
 
 // Status Badge Helper (Clean Industrial Icons, Zero Raw Emojis)
 function getStatusBadge(status) {
@@ -1392,8 +1452,16 @@ function updateDashboardHero(duration = 450) {
       elRainValid.innerHTML = '<span>— Standby</span>';
       lucide.createIcons({ root: elRainValid });
     }
-    if (elTemp) animateNumber(elTemp, elTemp.dataset.val || 0, 0, duration, 1);
-    if (elHum) animateNumber(elHum, elHum.dataset.val || 0, 0, duration, 0);
+    // Fallback to Open-Meteo local weather when physical DHT is absent/disconnected
+    const hasOpenMeteoTemp = state.weather && state.weather.temperature !== undefined;
+    const hasOpenMeteoHum = state.weather && state.weather.humidity !== undefined;
+    const elClimateSource = document.getElementById('metric-climate-source');
+    if (elTemp) animateNumber(elTemp, elTemp.dataset.val || 0, hasOpenMeteoTemp ? Number(state.weather.temperature) : 0, duration, 1);
+    if (elHum) animateNumber(elHum, elHum.dataset.val || 0, hasOpenMeteoHum ? Number(state.weather.humidity) : 0, duration, 0);
+    if (elClimateSource) {
+      if (hasOpenMeteoTemp || hasOpenMeteoHum) elClimateSource.classList.remove('hidden');
+      else elClimateSource.classList.add('hidden');
+    }
     if (elUpdated) elUpdated.textContent = 'Terputus (>15 detik)';
   } else {
     // Live online metrics
@@ -1442,8 +1510,27 @@ function updateDashboardHero(duration = 450) {
       lucide.createIcons({ root: elRainValid });
     }
 
-    if (elTemp && tData.suhu !== undefined) animateNumber(elTemp, elTemp.dataset.val !== undefined ? elTemp.dataset.val : 0, Number(tData.suhu), duration, 1);
-    if (elHum && tData.kelembapan !== undefined) animateNumber(elHum, elHum.dataset.val !== undefined ? elHum.dataset.val : 0, Number(tData.kelembapan), duration, 0);
+    // Sync Climate Card: Fallback automatically to Open-Meteo when physical DHT telemetry is null/undefined
+    const hasPhysicalTemp = tData.suhu !== null && tData.suhu !== undefined;
+    const hasPhysicalHum = tData.kelembapan !== null && tData.kelembapan !== undefined;
+    const tempVal = hasPhysicalTemp
+      ? Number(tData.suhu)
+      : (state.weather && state.weather.temperature !== undefined ? Number(state.weather.temperature) : null);
+    const humVal = hasPhysicalHum
+      ? Number(tData.kelembapan)
+      : (state.weather && state.weather.humidity !== undefined ? Number(state.weather.humidity) : null);
+
+    const elClimateSource = document.getElementById('metric-climate-source');
+    if (elClimateSource) {
+      if (!hasPhysicalTemp || !hasPhysicalHum) {
+        elClimateSource.classList.remove('hidden');
+      } else {
+        elClimateSource.classList.add('hidden');
+      }
+    }
+
+    if (elTemp && tempVal !== null) animateNumber(elTemp, elTemp.dataset.val !== undefined ? elTemp.dataset.val : 0, tempVal, duration, 1);
+    if (elHum && humVal !== null) animateNumber(elHum, elHum.dataset.val !== undefined ? elHum.dataset.val : 0, humVal, duration, 0);
     if (elUpdated) elUpdated.textContent = tData.timestamp || 'Menunggu data...';
   }
 
@@ -2014,7 +2101,7 @@ async function fetchDashboardRecentAlerts() {
 }
 
 // Toggle Siren Test in Settings
-function testEmergencySirenToggle() {
+async function testEmergencySirenToggle() {
   const label = document.getElementById('test-siren-label');
   const btn = document.getElementById('btn-test-siren');
   if (siren.isPlaying) {
@@ -2023,7 +2110,7 @@ function testEmergencySirenToggle() {
     if (btn) btn.className = 'p-3.5 rounded-xl bg-red-950/30 hover:bg-red-900/40 border border-red-500/30 text-red-300 font-bold text-xs flex items-center justify-center space-x-2 transition-all';
     showToast('Sirine Dimatikan', 'Uji coba sirine audio dihentikan.', 'info');
   } else {
-    siren.start();
+    await siren.start();
     if (label) label.textContent = 'Hentikan Uji Sirine';
     if (btn) btn.className = 'p-3.5 rounded-xl bg-red-600 hover:bg-red-500 border border-red-400 text-white font-bold text-xs flex items-center justify-center space-x-2 shadow-lg shadow-red-600/40 transition-all animate-pulse';
     showToast('Uji Sirine Aktif', 'Sirine dual-tone civil defense sedang berbunyi.', 'danger');
@@ -2113,6 +2200,7 @@ function updateWeatherWidget(wData) {
   }
 
   updateKpiBar();
+  updateDashboardHero(300);
 }
 
 // ==========================================
@@ -2144,10 +2232,12 @@ function triggerEmergencyOverlay(show = true, deviceId = null, data = null) {
     overlay.classList.add('flex');
     lucide.createIcons({ root: overlay });
     siren.start();
+    updateAlarmOverlayAudioButton();
   } else {
     overlay.classList.add('hidden');
     overlay.classList.remove('flex');
     siren.stop();
+    updateAlarmOverlayAudioButton();
     state.activeAlarmDevice = null;
   }
 }
@@ -2897,6 +2987,37 @@ function handleWebSocketMessage(msg) {
       const toastType = msg.new_status === 'WASPADA' ? 'warning' : 'info';
       showToast(`Status ${msg.new_status}`, `${msg.station_name || msg.device_id}: ${msg.message || 'Perubahan kondisi air terdeteksi.'}`, toastType);
     }
+
+    // Trigger local Service Worker system notification when tab is in background for WASPADA / BAHAYA
+    if (
+      document.hidden &&
+      (msg.new_status === 'WASPADA' || msg.new_status === 'BAHAYA') &&
+      'Notification' in window &&
+      Notification.permission === 'granted' &&
+      'serviceWorker' in navigator
+    ) {
+      navigator.serviceWorker.ready.then(reg => {
+        const isBahaya = msg.new_status === 'BAHAYA';
+        const waterStr = msg.tinggi_air !== undefined && msg.tinggi_air !== null
+          ? `${Number(msg.tinggi_air).toFixed(1)} cm`
+          : 'meningkat';
+        reg.showNotification(
+          isBahaya
+            ? `🚨 BAHAYA BANJIR — ${msg.station_name || msg.device_id}`
+            : `⚠️ WASPADA BANJIR — ${msg.station_name || msg.device_id}`,
+          {
+            body: msg.message || `Ketinggian air terpantau ${waterStr}. Segera periksa kondisi stasiun.`,
+            icon: '/static/favicon.svg',
+            badge: '/static/favicon.svg',
+            tag: `floodping-bg-${msg.device_id}-${msg.new_status}`,
+            renotify: true,
+            requireInteraction: isBahaya,
+            vibrate: isBahaya ? [500, 150, 500, 150, 800] : [200, 100, 200],
+            data: { device_id: msg.device_id, status: msg.new_status, url: '/' }
+          }
+        ).catch(err => console.warn('[Push] Background showNotification failed:', err));
+      }).catch(() => {});
+    }
   } else if (msg.type === 'ALARM_ACKNOWLEDGED') {
     state.isAlarmActive = false;
     triggerEmergencyOverlay(false);
@@ -3135,32 +3256,44 @@ async function renderPostsList() {
             </div>
           </div>
 
-          <!-- Compact 3-Column Secondary Metrics (Hujan / Suhu / Lembap) -->
-          <div class="grid grid-cols-3 gap-2 text-center">
-            <div class="p-2 rounded-xl bg-slate-950/55 border border-white/5">
-              <div class="text-[9px] font-bold text-slate-400 uppercase flex items-center justify-center space-x-1">
-                <i data-lucide="cloud-rain" class="w-3 h-3 text-sky-400"></i>
-                <span>Hujan</span>
-              </div>
-              <div class="text-sm font-black font-mono text-sky-400 tabular-nums mt-0.5">${hasLive && t.hujan_persen !== undefined ? Number(t.hujan_persen).toFixed(0) + '%' : '--'}</div>
-            </div>
+          <!-- Compact 3-Column Secondary Metrics (Hujan / Suhu / Lembap with Open-Meteo Fallback) -->
+          ${(() => {
+            const hasPhysicalTemp = t.suhu !== null && t.suhu !== undefined && (hasLive || Number(t.suhu) !== 0);
+            const hasPhysicalHum = t.kelembapan !== null && t.kelembapan !== undefined && (hasLive || Number(t.kelembapan) !== 0);
+            const omTemp = state.weather && state.weather.temperature !== undefined ? Number(state.weather.temperature) : null;
+            const omHum = state.weather && state.weather.humidity !== undefined ? Number(state.weather.humidity) : null;
+            const dispTemp = hasPhysicalTemp ? Number(t.suhu) : omTemp;
+            const dispHum = hasPhysicalHum ? Number(t.kelembapan) : omHum;
+            return `
+              <div class="grid grid-cols-3 gap-2 text-center">
+                <div class="p-2 rounded-xl bg-slate-950/55 border border-white/5">
+                  <div class="text-[9px] font-bold text-slate-400 uppercase flex items-center justify-center space-x-1">
+                    <i data-lucide="cloud-rain" class="w-3 h-3 text-sky-400"></i>
+                    <span>Hujan</span>
+                  </div>
+                  <div class="text-sm font-black font-mono text-sky-400 tabular-nums mt-0.5">${hasLive && t.hujan_persen !== undefined ? Number(t.hujan_persen).toFixed(0) + '%' : '--'}</div>
+                </div>
 
-            <div class="p-2 rounded-xl bg-slate-950/55 border border-white/5">
-              <div class="text-[9px] font-bold text-slate-400 uppercase flex items-center justify-center space-x-1">
-                <i data-lucide="thermometer" class="w-3 h-3 text-amber-400"></i>
-                <span>Suhu</span>
-              </div>
-              <div class="text-sm font-black font-mono text-slate-200 tabular-nums mt-0.5">${hasLive && t.suhu !== undefined ? Number(t.suhu).toFixed(1) + '°C' : '--'}</div>
-            </div>
+                <div class="p-2 rounded-xl bg-slate-950/55 border border-white/5">
+                  <div class="text-[9px] font-bold text-slate-400 uppercase flex items-center justify-center space-x-1">
+                    <i data-lucide="thermometer" class="w-3 h-3 text-amber-400"></i>
+                    <span>Suhu</span>
+                  </div>
+                  <div class="text-sm font-black font-mono text-slate-200 tabular-nums mt-0.5">${dispTemp !== null ? dispTemp.toFixed(1) + '°C' : '--'}</div>
+                  ${!hasPhysicalTemp && dispTemp !== null ? '<span class="block text-[8px] font-semibold text-cyan-300/90 mt-0.5">Open-Meteo</span>' : ''}
+                </div>
 
-            <div class="p-2 rounded-xl bg-slate-950/55 border border-white/5">
-              <div class="text-[9px] font-bold text-slate-400 uppercase flex items-center justify-center space-x-1">
-                <i data-lucide="droplets" class="w-3 h-3 text-indigo-400"></i>
-                <span>Lembap</span>
+                <div class="p-2 rounded-xl bg-slate-950/55 border border-white/5">
+                  <div class="text-[9px] font-bold text-slate-400 uppercase flex items-center justify-center space-x-1">
+                    <i data-lucide="droplets" class="w-3 h-3 text-indigo-400"></i>
+                    <span>Lembap</span>
+                  </div>
+                  <div class="text-sm font-black font-mono text-slate-200 tabular-nums mt-0.5">${dispHum !== null ? dispHum.toFixed(0) + '%' : '--'}</div>
+                  ${!hasPhysicalHum && dispHum !== null ? '<span class="block text-[8px] font-semibold text-cyan-300/90 mt-0.5">Open-Meteo</span>' : ''}
+                </div>
               </div>
-              <div class="text-sm font-black font-mono text-slate-200 tabular-nums mt-0.5">${hasLive && t.kelembapan !== undefined ? Number(t.kelembapan).toFixed(0) + '%' : '--'}</div>
-            </div>
-          </div>
+            `;
+          })()}
 
           <!-- Card Footer with 2 Action Buttons -->
           <div class="flex items-center justify-between pt-2.5 border-t border-white/10 text-xs gap-2">
@@ -4209,6 +4342,45 @@ function urlBase64ToUint8Array(base64String) {
   return outputArray;
 }
 
+// Silently re-sync existing browser PushSubscription to server (e.g. after Railway SQLite reset/redeploy)
+async function autoSyncPushSubscription(registration = null) {
+  if (
+    !('Notification' in window) ||
+    Notification.permission !== 'granted' ||
+    !('serviceWorker' in navigator) ||
+    !('PushManager' in window)
+  ) {
+    return false;
+  }
+
+  try {
+    const reg = registration || await navigator.serviceWorker.ready;
+    if (!reg || !reg.pushManager) return false;
+
+    const subscription = await reg.pushManager.getSubscription();
+    if (!subscription) {
+      state.isPushSubscribed = false;
+      updatePushSubscriptionUI(false, 'Belum Berlangganan');
+      return false;
+    }
+
+    state.isPushSubscribed = true;
+    state.pushSubscription = subscription;
+    updatePushSubscriptionUI(true, 'Aktif Terdaftar');
+
+    await fetch('/api/v1/subscribe', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(subscription.toJSON())
+    });
+    console.log('[PWA] Push subscription auto-synced silently to backend.');
+    return true;
+  } catch (syncErr) {
+    console.warn('[PWA] Silent push auto-sync error:', syncErr);
+    return false;
+  }
+}
+
 async function initServiceWorkerAndPush() {
   if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
     console.warn('[PWA] Push Notifications not supported in this browser context.');
@@ -4229,26 +4401,17 @@ async function initServiceWorkerAndPush() {
       }
     });
 
-    const subscription = await registration.pushManager.getSubscription();
-    if (subscription) {
-      state.isPushSubscribed = true;
-      state.pushSubscription = subscription;
-      updatePushSubscriptionUI(true, 'Aktif Terdaftar');
-
-      // Auto-sync existing subscription to server (ensures Railway database is re-populated after redeploy)
-      try {
-        await fetch('/api/v1/subscribe', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(subscription.toJSON())
-        });
-        console.log('[PWA] Existing push subscription auto-synced to server.');
-      } catch (syncErr) {
-        console.warn('[PWA] Failed to auto-sync existing subscription to server:', syncErr);
+    const synced = await autoSyncPushSubscription(registration);
+    if (!synced) {
+      const sub = await registration.pushManager.getSubscription();
+      if (sub) {
+        state.isPushSubscribed = true;
+        state.pushSubscription = sub;
+        updatePushSubscriptionUI(true, 'Aktif Terdaftar');
+      } else {
+        state.isPushSubscribed = false;
+        updatePushSubscriptionUI(false, 'Belum Berlangganan');
       }
-    } else {
-      state.isPushSubscribed = false;
-      updatePushSubscriptionUI(false, 'Belum Berlangganan');
     }
   } catch (e) {
     console.warn('[PWA] Service Worker registration failed:', e);

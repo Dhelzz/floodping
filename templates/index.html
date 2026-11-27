@@ -1582,9 +1582,12 @@
                 <!-- Climate Temperature & Humidity Card -->
                 <div id="bento-climate-card" class="glass-card p-3.5 rounded-2xl flex flex-col justify-between">
                   <div>
-                    <div class="flex items-center space-x-1.5 text-[11px] font-bold text-amber-400 tracking-wide uppercase">
-                      <i data-lucide="thermometer" class="w-3.5 h-3.5 stroke-[1.75]"></i>
-                      <span>SUHU &amp; LEMBAP</span>
+                    <div class="flex items-center justify-between gap-1">
+                      <div class="flex items-center space-x-1.5 text-[11px] font-bold text-amber-400 tracking-wide uppercase min-w-0">
+                        <i data-lucide="thermometer" class="w-3.5 h-3.5 stroke-[1.75] shrink-0"></i>
+                        <span class="truncate">SUHU &amp; LEMBAP</span>
+                      </div>
+                      <span id="metric-climate-source" class="hidden text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 shrink-0 whitespace-nowrap">Open-Meteo</span>
                     </div>
                     <div class="mt-2 grid grid-cols-2 gap-1.5">
                       <div>
@@ -2603,6 +2606,10 @@ int httpResponseCode = http.POST(payloadJson);
 
       <!-- Tactile Action Buttons -->
       <div class="space-y-3 pt-2">
+        <button id="btn-alarm-enable-audio" type="button" onclick="enableAlarmSirenAudio()" class="hidden w-full py-3.5 rounded-2xl bg-gradient-to-r from-amber-400 to-orange-500 hover:from-amber-300 hover:to-orange-400 text-slate-950 font-black text-sm md:text-base transition-all shadow-[0_0_25px_rgba(245,158,11,0.6)] animate-pulse active:scale-95 flex items-center justify-center space-x-2">
+          <span>🔊 NYALAKAN SUARA SIRENE</span>
+        </button>
+
         <button onclick="acknowledgeEmergencyAlarm()" class="w-full py-4 rounded-2xl bg-white hover:bg-slate-100 text-red-700 font-black text-base md:text-lg transition-all shadow-2xl active:scale-95 flex items-center justify-center space-x-2">
           <i data-lucide="bell-off" class="w-6 h-6 text-red-600 stroke-[2]"></i>
           <span>MATIKAN ALARM / ACKNOWLEDGE</span>

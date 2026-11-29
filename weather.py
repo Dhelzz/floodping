@@ -1,28 +1,33 @@
 """
-Weather Service using Open-Meteo API
-Provides live weather conditions, 24-hour hourly forecast, and caching
-for Pamulang, Tangerang Selatan (lat=-6.3442, lon=106.7372).
+Modul Layanan Cuaca (weather.py) - FloodPing-Py
+Mengambil data kondisi cuaca terkini dan prakiraan 24 jam ke depan dari Open-Meteo API
+untuk wilayah Pamulang, Tangerang Selatan, lengkap dengan sistem cache 10 menit dan fallback offline.
+Library utama: httpx, time, datetime.
 """
 
+# === BAGIAN 1: IMPORT, KONSTANTA ZONA WAKTU & KOORDINAT ===
 import httpx
 import time
 from datetime import datetime, timezone, timedelta
 from typing import Dict, Any, List
 
-# WIB Timezone (UTC+7) Helper
+# Helper zona waktu WIB (UTC+7) agar seragam dengan waktu lokal pengguna
 WIB = timezone(timedelta(hours=7))
 
+# Fungsi untuk mengembalikan string waktu WIB saat ini
 def get_wib_now_str() -> str:
+    """Mengembalikan waktu lokal WIB saat ini dengan format YYYY-MM-DD HH:MM:SS."""
     return datetime.now(WIB).strftime("%Y-%m-%d %H:%M:%S")
 
-# Coordinates: Pamulang, Tangerang Selatan
+# Koordinat lokasi pemantauan utama: Pamulang, Tangerang Selatan
 DEFAULT_LAT = -6.3442
 DEFAULT_LON = 106.7372
-CACHE_DURATION_SECONDS = 600  # 10 minutes
+CACHE_DURATION_SECONDS = 600  # Cache disimpan selama 10 menit (600 detik)
 
 _cached_weather: Dict[str, Any] = {}
 _last_fetch_time: float = 0.0
 
+# === BAGIAN 2: PEMETAAN KODE CUACA WMO ===
 WMO_WEATHER_MAP = {
     0: ("Cerah", "sun"),
     1: ("Sebagian Cerah", "cloud-sun"),
@@ -45,18 +50,23 @@ WMO_WEATHER_MAP = {
 }
 
 
+# Fungsi untuk menerjemahkan kode numerik WMO menjadi deskripsi bahasa Indonesia dan nama ikon
 def _interpret_wmo(code: int) -> tuple[str, str]:
+    """Menerjemahkan kode cuaca standar WMO menjadi teks kondisi dan nama ikon."""
     return WMO_WEATHER_MAP.get(code, ("Berawan", "cloud"))
 
 
+# === BAGIAN 3: PENGAMBILAN DATA CUACA & PRAKIRAAN 24 JAM ===
+# Fungsi asinkron untuk mengambil data cuaca live dan prakiraan per 3 jam dari Open-Meteo API
 async def get_live_weather(lat: float = DEFAULT_LAT, lon: float = DEFAULT_LON) -> Dict[str, Any]:
     """
-    Fetch live weather and 24-hour forecast from Open-Meteo API
-    with 10-minute cache and graceful offline fallback.
+    Mengambil data cuaca terkini dan prakiraan 24 jam dari Open-Meteo API
+    dengan penyimpanan cache 10 menit serta data cadangan jika koneksi terputus.
     """
     global _cached_weather, _last_fetch_time
 
     now = time.time()
+    # Gunakan data cache jika usianya belum melewati batas 10 menit
     if _cached_weather and (now - _last_fetch_time < CACHE_DURATION_SECONDS):
         return _cached_weather
 
@@ -70,6 +80,7 @@ async def get_live_weather(lat: float = DEFAULT_LAT, lon: float = DEFAULT_LON) -
     )
 
     try:
+        # Panggil API Open-Meteo secara asinkron dengan batas waktu (timeout) 6 detik
         async with httpx.AsyncClient(timeout=6.0) as client:
             resp = await client.get(url)
             if resp.status_code == 200:
@@ -78,7 +89,7 @@ async def get_live_weather(lat: float = DEFAULT_LAT, lon: float = DEFAULT_LON) -
                 wcode = current.get("weather_code", 0)
                 desc, icon = _interpret_wmo(wcode)
 
-                # Process 24-hour hourly forecast (step of 3 hours -> 8 slots)
+                # Olah data prakiraan per jam menjadi 8 slot (interval 3 jam untuk 24 jam)
                 hourly = data.get("hourly", {})
                 h_times = hourly.get("time", [])
                 h_temps = hourly.get("temperature_2m", [])
@@ -87,12 +98,14 @@ async def get_live_weather(lat: float = DEFAULT_LAT, lon: float = DEFAULT_LON) -
 
                 now_iso = current.get("time", "")
                 start_idx = 0
+                # Cari indeks waktu saat ini di dalam array prakiraan per jam
                 for i, t in enumerate(h_times):
                     if t >= now_iso:
                         start_idx = i
                         break
 
                 forecast_slots: List[Dict[str, Any]] = []
+                # Ambil data tiap kelipatan 3 jam selama 24 jam ke depan
                 for i in range(start_idx, min(start_idx + 24, len(h_times)), 3):
                     raw_time = h_times[i]
                     time_display = raw_time.split("T")[1] if "T" in raw_time else raw_time
@@ -128,7 +141,7 @@ async def get_live_weather(lat: float = DEFAULT_LAT, lon: float = DEFAULT_LON) -
     except Exception as e:
         print(f"[Weather] Failed to fetch live Open-Meteo data: {e}")
 
-    # Fallback to existing cache or default fallback payload
+    # Jika request API gagal, kembalikan cache lama atau data cadangan (fallback) lokal
     if not _cached_weather:
         fallback_slots = [
             {"time": "00:00", "temp": 25.0, "pop": 20, "condition": "Berawan", "icon": "cloud"},

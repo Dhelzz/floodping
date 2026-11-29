@@ -1,8 +1,11 @@
 """
-SQLite Database Layer for FloodPing-Py
-Handles persistence of telemetry, alerts, and push notification subscriptions.
+Modul Lapisan Database SQLite (database.py) - FloodPing-Py
+Menangani penyimpanan permanen riwayat telemetri sensor, log peringatan banjir,
+subscription Web Push browser, serta jejak audit keamanan operator ke floodping.db.
+Library utama: sqlite3, datetime, csv, io.
 """
 
+# === BAGIAN 1: IMPORT, KONFIGURASI DB & HELPER WAKTU WIB ===
 import sqlite3
 import os
 from datetime import datetime, timezone, timedelta
@@ -10,26 +13,31 @@ from typing import List, Dict, Any, Optional
 
 DB_FILE = "floodping.db"
 
-# WIB Timezone (UTC+7) Helper for Railway Linux Server
+# Helper zona waktu WIB (UTC+7) agar stempel waktu akurat di server Linux/Railway
 WIB = timezone(timedelta(hours=7))
 
+# Fungsi untuk mengembalikan string waktu WIB sekarang (YYYY-MM-DD HH:MM:SS)
 def get_wib_now_str() -> str:
-    """Return current WIB timestamp string: YYYY-MM-DD HH:MM:SS."""
+    """Mengembalikan string timestamp WIB saat ini: YYYY-MM-DD HH:MM:SS."""
     return datetime.now(WIB).strftime("%Y-%m-%d %H:%M:%S")
 
 
+# === BAGIAN 2: KONEKSI & INISIALISASI TABEL SQLITE ===
+# Fungsi untuk membuka koneksi ke SQLite dengan format baris bertipe dictionary (Row)
 def get_db_connection() -> sqlite3.Connection:
+    """Membuka koneksi ke database SQLite floodping.db."""
     conn = sqlite3.connect(DB_FILE, timeout=10.0)
     conn.row_factory = sqlite3.Row
     return conn
 
 
+# Fungsi untuk membuat seluruh tabel dan indeks database jika belum ada
 def init_db() -> None:
-    """Initialize database tables with indexes."""
+    """Menginisialisasi tabel-tabel database SQLite beserta indeks pencariannya."""
     with get_db_connection() as conn:
         cursor = conn.cursor()
 
-        # Telemetry history table
+        # Tabel riwayat pembacaan sensor telemetri
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS telemetry (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -46,7 +54,7 @@ def init_db() -> None:
         """)
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_telemetry_device_time ON telemetry(device_id, timestamp DESC)")
 
-        # State transitions & emergency alert events
+        # Tabel catatan transisi status & peringatan darurat banjir
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS alerts (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -61,7 +69,7 @@ def init_db() -> None:
         """)
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_alerts_device_ack ON alerts(device_id, acknowledged)")
 
-        # Web Push Subscriptions
+        # Tabel daftar perangkat browser yang berlangganan Web Push
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS push_subscriptions (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -73,7 +81,7 @@ def init_db() -> None:
             )
         """)
 
-        # Security & Operator Audit Trail
+        # Tabel jejak audit keamanan & aktivitas login operator
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS audit_logs (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -91,8 +99,10 @@ def init_db() -> None:
     print("[Database] Initialized SQLite tables successfully.")
 
 
+# === BAGIAN 3: SIMPAN & AMBIL DATA TELEMETRI ===
+# Fungsi untuk menyimpan satu baris data telemetri masuk ke tabel telemetry
 def save_telemetry(data: Dict[str, Any]) -> int:
-    """Save incoming telemetry reading and return inserted ID."""
+    """Menyimpan satu pembacaan telemetri baru dan mengembalikan ID barisnya."""
     with get_db_connection() as conn:
         cursor = conn.cursor()
         ts = data.get("timestamp") or get_wib_now_str()
@@ -115,8 +125,10 @@ def save_telemetry(data: Dict[str, Any]) -> int:
         return cursor.lastrowid
 
 
+# === BAGIAN 4: LOG PERINGATAN (ALERTS) & ACKNOWLEDGE ===
+# Fungsi untuk mencatat kejadian perubahan status banjir ke tabel alerts
 def log_alert(device_id: str, old_status: str, new_status: str, message: str) -> int:
-    """Log an alert or state change event."""
+    """Mencatat event perubahan status atau peringatan banjir ke tabel alerts."""
     with get_db_connection() as conn:
         cursor = conn.cursor()
         ts = get_wib_now_str()
@@ -129,11 +141,13 @@ def log_alert(device_id: str, old_status: str, new_status: str, message: str) ->
         return cursor.lastrowid
 
 
+# Fungsi untuk menandai alert aktif sebagai sudah dikonfirmasi guna mematikan alarm
 def acknowledge_active_alerts(device_id: Optional[str] = None) -> int:
-    """Mark active alerts as acknowledged to silence alarms."""
+    """Menandai peringatan aktif sebagai acknowledged untuk membungkam alarm."""
     with get_db_connection() as conn:
         cursor = conn.cursor()
         ts = get_wib_now_str()
+        # Jika device_id diisi, konfirmasi hanya untuk pos tersebut; jika kosong, untuk semua pos
         if device_id:
             cursor.execute("""
                 UPDATE alerts
@@ -150,8 +164,9 @@ def acknowledge_active_alerts(device_id: Optional[str] = None) -> int:
         return cursor.rowcount
 
 
+# Fungsi untuk mengambil daftar peringatan BAHAYA yang belum dikonfirmasi operator/pengguna
 def get_active_unacknowledged_alerts() -> List[Dict[str, Any]]:
-    """Return all active BAHAYA or unacknowledged alerts."""
+    """Mengambil seluruh peringatan BAHAYA yang masih aktif (belum di-acknowledge)."""
     with get_db_connection() as conn:
         cursor = conn.cursor()
         cursor.execute("""
@@ -162,8 +177,10 @@ def get_active_unacknowledged_alerts() -> List[Dict[str, Any]]:
         return [dict(row) for row in cursor.fetchall()]
 
 
+# === BAGIAN 5: KUERI RIWAYAT GRAFIK & LOG ===
+# Fungsi untuk mengambil data telemetri paling baru dari setiap pos pantau
 def get_latest_telemetry_all_posts() -> Dict[str, Dict[str, Any]]:
-    """Get the most recent telemetry entry for each known post."""
+    """Mengambil entri telemetri terbaru untuk masing-masing pos terdaftar."""
     result = {}
     with get_db_connection() as conn:
         cursor = conn.cursor()
@@ -182,8 +199,9 @@ def get_latest_telemetry_all_posts() -> Dict[str, Dict[str, Any]]:
     return result
 
 
+# Fungsi untuk mengambil riwayat telemetri satu pos secara urut naik untuk grafik Chart.js
 def get_telemetry_history(device_id: str, limit: int = 50) -> List[Dict[str, Any]]:
-    """Get historical telemetry records for charts and inspection."""
+    """Mengambil data historis telemetri satu pos untuk ditampilkan pada grafik."""
     with get_db_connection() as conn:
         cursor = conn.cursor()
         cursor.execute("""
@@ -193,7 +211,7 @@ def get_telemetry_history(device_id: str, limit: int = 50) -> List[Dict[str, Any
             LIMIT ?
         """, (device_id, limit))
         rows = cursor.fetchall()
-        # Return in ascending order for charting
+        # Balik urutan baris agar kronologis dari waktu terlama ke terbaru
         items = []
         for row in reversed(rows):
             d = dict(row)
@@ -202,12 +220,14 @@ def get_telemetry_history(device_id: str, limit: int = 50) -> List[Dict[str, Any
         return items
 
 
+# Fungsi untuk mengambil daftar log telemetri terbaru dengan filter opsional pos & status
 def get_recent_logs(limit: int = 100, device_id: Optional[str] = None, status: Optional[str] = None) -> List[Dict[str, Any]]:
-    """Get combined logs for the Log panel."""
+    """Mengambil log telemetri gabungan untuk ditampilkan pada panel tabel Log."""
     with get_db_connection() as conn:
         cursor = conn.cursor()
         query = "SELECT * FROM telemetry WHERE 1=1"
         params: List[Any] = []
+        # Tambahkan klausa filter SQL dinamis jika parameter device_id atau status dikirim
         if device_id:
             query += " AND device_id = ?"
             params.append(device_id)
@@ -221,16 +241,19 @@ def get_recent_logs(limit: int = 100, device_id: Optional[str] = None, status: O
         return [dict(row) for row in cursor.fetchall()]
 
 
+# Fungsi untuk mengambil riwayat log peringatan dari tabel alerts
 def get_alert_logs(limit: int = 50) -> List[Dict[str, Any]]:
-    """Get alert history logs."""
+    """Mengambil daftar riwayat log peringatan."""
     with get_db_connection() as conn:
         cursor = conn.cursor()
         cursor.execute("SELECT * FROM alerts ORDER BY id DESC LIMIT ?", (limit,))
         return [dict(row) for row in cursor.fetchall()]
 
 
+# === BAGIAN 6: MANAJEMEN WEB PUSH SUBSCRIPTION ===
+# Fungsi untuk menyimpan atau memperbarui token push notification perangkat pengguna
 def save_push_subscription(subscription_info: Dict[str, Any]) -> bool:
-    """Save or update browser push subscription."""
+    """Menyimpan atau memperbarui data langganan Web Push browser ke database."""
     endpoint = subscription_info.get("endpoint")
     keys = subscription_info.get("keys", {})
     p256dh = keys.get("p256dh")
@@ -254,16 +277,18 @@ def save_push_subscription(subscription_info: Dict[str, Any]) -> bool:
     return True
 
 
+# Fungsi untuk menghapus data langganan push yang sudah tidak valid atau kedaluwarsa
 def delete_push_subscription(endpoint: str) -> None:
-    """Remove invalid or unsubscribed push subscription."""
+    """Menghapus langganan Web Push yang sudah kedaluwarsa dari database."""
     with get_db_connection() as conn:
         cursor = conn.cursor()
         cursor.execute("DELETE FROM push_subscriptions WHERE endpoint = ?", (endpoint,))
         conn.commit()
 
 
+# Fungsi untuk mengambil seluruh endpoint push subscription yang tersimpan untuk broadcast
 def get_all_push_subscriptions() -> List[Dict[str, Any]]:
-    """Return all stored push subscriptions."""
+    """Mengembalikan seluruh data langganan Web Push yang tersimpan."""
     with get_db_connection() as conn:
         cursor = conn.cursor()
         cursor.execute("SELECT endpoint, p256dh, auth FROM push_subscriptions")
@@ -280,8 +305,10 @@ def get_all_push_subscriptions() -> List[Dict[str, Any]]:
         ]
 
 
+# === BAGIAN 7: AUDIT TRAIL OPERATOR & EKSPOR CSV ===
+# Fungsi untuk mencatat aktivitas sensitif operator dan kegagalan login ke tabel audit_logs
 def save_audit_log(username: str, name: str, action: str, detail: str = "", ip: str = "") -> bool:
-    """Save an operator or security audit log entry."""
+    """Menyimpan satu entri catatan audit keamanan operator."""
     with get_db_connection() as conn:
         cursor = conn.cursor()
         ts = get_wib_now_str()
@@ -293,16 +320,18 @@ def save_audit_log(username: str, name: str, action: str, detail: str = "", ip: 
     return True
 
 
+# Fungsi untuk mengambil daftar log audit terbaru untuk ditampilkan di tab Pengaturan
 def get_recent_audit_logs(limit: int = 50) -> List[Dict[str, Any]]:
-    """Retrieve recent operator audit trail records."""
+    """Mengambil catatan jejak audit operator terbaru."""
     with get_db_connection() as conn:
         cursor = conn.cursor()
         cursor.execute("SELECT * FROM audit_logs ORDER BY id DESC LIMIT ?", (limit,))
         return [dict(row) for row in cursor.fetchall()]
 
 
+# Fungsi untuk mengekspor riwayat telemetri dari SQLite menjadi teks berformat CSV
 def get_telemetry_csv(limit: int = 10000) -> str:
-    """Export stored telemetry logs in CSV format."""
+    """Mengekspor data riwayat telemetri tersimpan dalam format CSV standar."""
     import io
     import csv
 
@@ -321,6 +350,7 @@ def get_telemetry_csv(limit: int = 10000) -> str:
             ORDER BY id DESC
             LIMIT ?
         """, (limit,))
+        # Tulis setiap baris hasil kueri SQLite ke buffer CSV dengan format angka 1 desimal
         for row in cursor.fetchall():
             writer.writerow([
                 row["id"],

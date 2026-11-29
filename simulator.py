@@ -1,17 +1,19 @@
 """
-Telemetry Simulator for FloodPing-Py
-Provides dynamic background realistic data generation for dummy monitoring posts,
-per-post baseline and auto-fluctuation controls, and manual classroom overrides.
+Modul Simulator Telemetri (simulator.py) - FloodPing-Py
+Menghasilkan data sensor sintetis yang realistis untuk pos pemantauan virtual (dummy)
+serta mengatur mode override manual guna keperluan pengujian dan demo presentasi.
+Library utama: random, time, typing.
 """
 
+# === BAGIAN 1: IMPORT & PENYIMPANAN STATE INTERNAL ===
 import random
 import time
 from typing import Dict, Any, Optional
 
-# Manual overrides: { device_id: { "status": "BAHAYA", "set_at": 12345 } }
+# Menyimpan status override manual per pos: { device_id: { "status": "BAHAYA", "set_at": ... } }
 _manual_overrides: Dict[str, Dict[str, Any]] = {}
 
-# Internal dynamic state for realistic random-walk fluctuations
+# State dinamis tiap pos agar perubahan angka sensor berlangsung bertahap (random-walk)
 _state: Dict[str, Dict[str, float]] = {
     "POS-02": {
         "tinggi_air": 24.5,
@@ -34,10 +36,12 @@ _state: Dict[str, Dict[str, float]] = {
 }
 
 
+# === BAGIAN 2: KONTROL OVERRIDE MANUAL & RESET STATE ===
+# Fungsi untuk mengaktifkan atau menonaktifkan override status manual pada pos tertentu
 def set_manual_override(device_id: str, status: Optional[str]) -> Dict[str, Any]:
     """
-    Set or clear manual override for a station.
-    status: 'AMAN', 'SIAGA', 'WASPADA', 'BAHAYA', or None/'AUTO' to reset.
+    Mengatur atau menghapus override manual untuk sebuah pos pantau.
+    Nilai status: 'AMAN', 'SIAGA', 'WASPADA', 'BAHAYA', atau None/'AUTO' untuk kembali normal.
     """
     if not status or status.upper() in ("AUTO", "RESET", "CLEAR"):
         _manual_overrides.pop(device_id, None)
@@ -54,19 +58,23 @@ def set_manual_override(device_id: str, status: Optional[str]) -> Dict[str, Any]
     return {"device_id": device_id, "mode": "MANUAL", "override_status": clean_status}
 
 
+# Fungsi untuk mengambil status override aktif pada pos tertentu (jika sedang disimulasikan)
 def get_override_status(device_id: str) -> Optional[str]:
-    """Get active override status if present."""
+    """Mengambil status override yang sedang aktif jika ada."""
     if device_id in _manual_overrides:
         return _manual_overrides[device_id]["status"]
     return None
 
 
+# Fungsi untuk mengambil seluruh daftar pos yang sedang dalam mode override manual
 def get_all_overrides() -> Dict[str, Any]:
+    """Mengembalikan dictionary seluruh pos beserta status override-nya."""
     return {dev: info["status"] for dev, info in _manual_overrides.items()}
 
 
+# Fungsi untuk mereset atau menginisialisasi ulang nilai awal simulasi suatu pos
 def reset_post_state(device_id: str, initial_data: Optional[Dict[str, float]] = None) -> None:
-    """Reset or initialize internal state for a station."""
+    """Mereset atau mengisi nilai awal state internal untuk sebuah pos."""
     if initial_data:
         _state[device_id] = {
             "tinggi_air": float(initial_data.get("tinggi_air", 15.0)),
@@ -78,12 +86,15 @@ def reset_post_state(device_id: str, initial_data: Optional[Dict[str, float]] = 
         _state.pop(device_id, None)
 
 
+# Fungsi untuk membersihkan seluruh state dan override saat sebuah pos dihapus
 def remove_post_state(device_id: str) -> None:
-    """Clean up state and overrides when a post is deleted."""
+    """Menghapus state internal dan override saat pos pantau dihapus."""
     _manual_overrides.pop(device_id, None)
     _state.pop(device_id, None)
 
 
+# === BAGIAN 3: GENERATOR DATA TELEMETRI REALISTIS ===
+# Fungsi untuk menghitung dan menghasilkan satu paket pembacaan sensor simulasi terbaru
 def generate_station_data(
     device_id: str,
     default_status: str,
@@ -92,12 +103,12 @@ def generate_station_data(
     dummy_config: Optional[Dict[str, Any]] = None
 ) -> Dict[str, Any]:
     """
-    Generate realistic fluctuating telemetry based on station configuration,
-    custom dummy baseline, auto-fluctuation toggle, and active overrides.
+    Menghasilkan data telemetri yang berfluktuasi realistis berdasarkan konfigurasi pos,
+    nilai dasar dummy, opsi fluktuasi otomatis, dan override manual yang aktif.
     """
     override = get_override_status(device_id)
 
-    # Initialize state if station is new
+    # Inisialisasi state pos jika pos baru ditambahkan dan belum tercatat di memori
     if device_id not in _state:
         base_init = dummy_config or {}
         _state[device_id] = {
@@ -109,9 +120,10 @@ def generate_station_data(
 
     st = _state[device_id]
 
-    # Check if manual classroom override is active
+    # Percabangan mode simulasi: mode override manual vs mode otomatis normal
     if override:
         target_status = override
+        # Tentukan target ketinggian air dan curah hujan sesuai skenario override yang dipilih
         if target_status == "BAHAYA":
             target_water = thresholds.get("batas_bahaya", 60.0) + random.uniform(5.0, 18.0)
             target_rain = random.uniform(82.0, 98.0)
@@ -125,7 +137,7 @@ def generate_station_data(
             target_water = random.uniform(8.0, 16.0)
             target_rain = random.uniform(0.0, 8.0)
 
-        # Smooth walk towards override target
+        # Geser nilai secara bertahap (interpolasi) menuju target skenario agar grafik tetap halus
         st["tinggi_air"] += (target_water - st["tinggi_air"]) * 0.35 + random.uniform(-0.4, 0.4)
         st["tinggi_air"] = max(2.0, min(d0 - 5.0, round(st["tinggi_air"], 1)))
 
@@ -141,7 +153,7 @@ def generate_station_data(
         status = target_status
 
     else:
-        # Use dummy_config fine-tuning settings
+        # Mode otomatis berdasarkan baseline dummy_config masing-masing pos
         cfg = dummy_config or {}
         auto_fluctuate = cfg.get("auto_fluctuate", True)
         base_water = float(cfg.get("tinggi_air", 15.0))
@@ -150,13 +162,13 @@ def generate_station_data(
         base_hum = float(cfg.get("kelembapan", 70.0))
 
         if not auto_fluctuate:
-            # Locked exactly at user-defined values (for demo testing)
+            # Kunci nilai tetap persis sesuai pengaturan operator jika fluktuasi dimatikan
             st["tinggi_air"] = max(0.0, min(d0, round(base_water, 1)))
             st["hujan_persen"] = max(0.0, min(100.0, round(base_rain, 1)))
             st["suhu"] = max(15.0, min(50.0, round(base_temp, 1)))
             st["kelembapan"] = max(10.0, min(100.0, round(base_hum, 1)))
         else:
-            # Fluktuasi Otomatis: smoothly oscillate around user-defined baseline ± variance every 3s
+            # Fluktuasi Otomatis: nilai berayun halus di sekitar nilai dasar tiap 3 detik
             target_water = base_water + random.uniform(-1.2, 1.2)
             st["tinggi_air"] += (target_water - st["tinggi_air"]) * 0.35 + random.uniform(-0.25, 0.25)
             st["tinggi_air"] = max(0.0, min(d0 - 1.0, round(st["tinggi_air"], 1)))
@@ -173,7 +185,7 @@ def generate_station_data(
             st["kelembapan"] += (target_hum - st["kelembapan"]) * 0.25 + random.uniform(-0.3, 0.3)
             st["kelembapan"] = max(30.0, min(99.0, round(st["kelembapan"], 1)))
 
-        # Determine status automatically
+        # Tentukan status banjir secara otomatis berdasarkan ambang batas (threshold)
         batas_bahaya = thresholds.get("batas_bahaya", 60.0)
         batas_waspada = thresholds.get("batas_waspada", 30.0)
         batas_siaga_hujan = thresholds.get("batas_siaga_hujan", 20.0)
@@ -189,6 +201,7 @@ def generate_station_data(
 
     _state[device_id] = st
 
+    # Kembalikan paket JSON telemetri hasil simulasi yang siap diproses oleh backend
     return {
         "device_id": device_id,
         "suhu": st["suhu"],

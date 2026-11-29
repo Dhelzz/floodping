@@ -1,8 +1,11 @@
 """
-FloodPing-Py: Complete, 100% Self-Hosted IoT Flood Early-Warning Backend
-FastAPI + Uvicorn + SQLite + WebSockets + Web Push + Open-Meteo Weather + Serial Backup
+Server Backend Utama (main.py) - FloodPing-Py
+Mengatur seluruh alur server IoT sistem peringatan dini banjir: menerima data sensor ESP32-C3
+(komunikasi 2 arah), menyiarkan pembaruan real-time ke browser, autentikasi operator, dan Web Push.
+Library utama: FastAPI, Uvicorn, Pydantic, asyncio, hashlib/hmac, sqlite3 (via database.py).
 """
 
+# === BAGIAN 1: IMPORT LIBRARY & INISIALISASI APLIKASI ===
 import asyncio
 import hashlib
 import hmac
@@ -29,65 +32,75 @@ import notifier
 import simulator
 from serial_reader import SerialWorker, list_serial_ports
 
-# Configure Logging
+# Konfigurasi format logging server agar aktivitas terbaca jelas di terminal/Railway
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [%(levelname)s] [%(name)s] %(message)s"
 )
 logger = logging.getLogger("FloodPing.Main")
 
-# WIB Timezone (UTC+7) Helper for Railway Linux Server
+# Helper zona waktu WIB (UTC+7) untuk konsistensi waktu Indonesia di server Linux
 WIB = timezone(timedelta(hours=7))
 
+# Fungsi untuk mengambil objek datetime waktu WIB saat ini
 def get_wib_now() -> datetime:
-    """Return current datetime in WIB (UTC+7)."""
+    """Mengembalikan objek datetime saat ini dalam zona waktu WIB (UTC+7)."""
     return datetime.now(WIB)
 
+# Fungsi untuk mengambil string stempel waktu WIB saat ini
 def get_wib_now_str() -> str:
-    """Return current WIB timestamp string: YYYY-MM-DD HH:MM:SS."""
+    """Mengembalikan string timestamp WIB saat ini: YYYY-MM-DD HH:MM:SS."""
     return datetime.now(WIB).strftime("%Y-%m-%d %H:%M:%S")
 
-# Global App State
+# Muat file konfigurasi dan inisialisasi tabel database SQLite saat aplikasi dimulai
 app_config = config_manager.load_config()
 database.init_db()
 
-# Track active websocket clients
+
+# === BAGIAN 2: MANAJEMEN KONEKSI WEBSOCKET & DATA OPERATOR ===
+# Kelas pengelola daftar koneksi WebSocket browser yang aktif agar server bisa broadcast real-time
 class ConnectionManager:
+    # Konstruktor untuk menyiapkan list kosong penampung koneksi WebSocket
     def __init__(self):
         self.active_connections: List[WebSocket] = []
 
+    # Fungsi untuk menerima koneksi WebSocket baru dari browser klien
     async def connect(self, websocket: WebSocket):
         await websocket.accept()
         self.active_connections.append(websocket)
         logger.info(f"[WS] Client connected. Active clients: {len(self.active_connections)}")
 
+    # Fungsi untuk menghapus koneksi WebSocket saat klien menutup tab atau terputus
     def disconnect(self, websocket: WebSocket):
         if websocket in self.active_connections:
             self.active_connections.remove(websocket)
             logger.info(f"[WS] Client disconnected. Remaining: {len(self.active_connections)}")
 
+    # Fungsi untuk mengirim pesan JSON ke seluruh browser yang sedang terhubung
     async def broadcast(self, message: Dict[str, Any]):
         dead_connections = []
+        # Ulangi pengiriman ke setiap koneksi aktif; catat koneksi yang sudah putus
         for connection in self.active_connections:
             try:
                 await connection.send_json(message)
             except Exception:
                 dead_connections.append(connection)
+        # Bersihkan koneksi mati agar tidak membebani memori
         for dead in dead_connections:
             self.disconnect(dead)
 
 ws_manager = ConnectionManager()
 
-# Tracking device last seen and last status
+# Pelacak waktu terakhir data hardware diterima dan status terakhir tiap pos pantau
 device_last_seen: Dict[str, float] = {}
 device_last_status: Dict[str, str] = {
     pid: pdata.get("status", "AMAN") for pid, pdata in app_config.get("posts", {}).items()
 }
 
-# Serial worker instance
+# Instance worker komunikasi USB Serial cadangan
 serial_worker: Optional[SerialWorker] = None
 
-# Operator Directory (Hashed Credentials for Security)
+# Direktori akun operator resmi (password NIM disimpan dalam bentuk hash SHA-256)
 OPERATORS: Dict[str, Dict[str, str]] = {
     "andra": {
         "username": "andra",
@@ -133,14 +146,15 @@ OPERATORS: Dict[str, Dict[str, str]] = {
     }
 }
 
-# In-memory operator sessions, calibration flags, and rate limiter
+# Penyimpanan sesi token login aktif, antrean kalibrasi D0, dan pembatas percobaan login
 active_sessions: Dict[str, Dict[str, Any]] = {}
 pending_calibrations: Dict[str, bool] = {}
 login_rate_limits: Dict[str, Dict[str, Any]] = {}
 
 
+# Fungsi untuk mengambil alamat IP asli klien dari header proxy Railway atau socket
 def get_client_ip(request: Request) -> str:
-    """Extract real client IP from X-Forwarded-For or socket."""
+    """Mengambil alamat IP klien asli dari header X-Forwarded-For atau koneksi langsung."""
     if not request:
         return "127.0.0.1"
     xff = request.headers.get("x-forwarded-for")
@@ -149,13 +163,15 @@ def get_client_ip(request: Request) -> str:
     return request.client.host if request.client else "127.0.0.1"
 
 
+# Fungsi untuk menyaring profil operator agar hash password tidak pernah bocor ke API
 def sanitize_operator_profile(op: Dict[str, Any]) -> Dict[str, Any]:
-    """Return public operator info without hash credentials."""
+    """Mengembalikan informasi profil operator tanpa menyertakan nim_hash."""
     return {k: v for k, v in op.items() if k != "nim_hash"}
 
 
+# Dependency FastAPI untuk memverifikasi token Bearer operator pada endpoint yang dikunci
 async def get_current_operator(authorization: Optional[str] = Header(None)) -> Dict[str, Any]:
-    """Dependency protecting operator-only sensitive endpoints."""
+    """Memvalidasi token autentikasi operator sebelum mengakses fitur sensitif."""
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(
             status_code=401,
@@ -175,8 +191,10 @@ async def get_current_operator(authorization: Optional[str] = Header(None)) -> D
     return sanitize_operator_profile(op)
 
 
+# === BAGIAN 3: PIPELINE PEMROSESAN TELEMETRI & LOOP SIMULASI ===
+# Fungsi inti untuk menentukan status banjir, menyimpan data ke SQLite, dan menyiarkan ke dashboard
 async def process_telemetry_payload(data: Dict[str, Any], source: str = "HTTP") -> Dict[str, Any]:
-    """Core telemetry processing pipeline for Hardware, Serial, or Simulator."""
+    """Pipeline pemrosesan data telemetri dari Hardware ESP32, Serial USB, maupun Simulator."""
     global app_config
 
     device_id = data.get("device_id", "POS-01")
@@ -185,12 +203,12 @@ async def process_telemetry_payload(data: Dict[str, Any], source: str = "HTTP") 
     batas_bahaya = thresholds.get("batas_bahaya", 60.0)
     batas_siaga_hujan = thresholds.get("batas_siaga_hujan", 20.0)
 
-    # Check for manual simulation override
+    # Percabangan penentuan status banjir: prioritaskan override manual jika sedang aktif
     override = simulator.get_override_status(device_id)
     if override:
         status = override
     else:
-        # Determine status automatically based on telemetry readings
+        # Hitung status otomatis berdasarkan tinggi air (cm) dan intensitas hujan (%)
         tinggi_air = float(data.get("tinggi_air", 0.0))
         hujan_persen = float(data.get("hujan_persen", 0.0))
 
@@ -207,29 +225,29 @@ async def process_telemetry_payload(data: Dict[str, Any], source: str = "HTTP") 
     data["source"] = source
     data["timestamp"] = get_wib_now_str()
 
-    # Save to SQLite
+    # Simpan catatan pembacaan telemetri ke tabel SQLite
     row_id = database.save_telemetry(data)
     data["id"] = row_id
 
-    # Update state & detect transitions
+    # Perbarui catatan waktu terakhir aktif dan deteksi perubahan status pos
     old_status = device_last_status.get(device_id, "AMAN")
     if source in ("ESP32_HTTP", "SERIAL", "HTTP"):
         device_last_seen[device_id] = time.time()
     device_last_status[device_id] = status
 
-    # Station friendly name
+    # Ambil nama lengkap pos dan tipe node (hardware/dummy)
     posts = app_config.get("posts", {})
     st_info = posts.get(device_id, {})
     station_name = st_info.get("name", device_id)
     ptype = st_info.get("type", "hardware")
 
-    # State transition alert trigger
+    # Jika status berubah, catat ke log alert, kirim Web Push, dan kabari dashboard via WebSocket
     if old_status != status:
         msg = f"Status {device_id} berubah dari {old_status} ke {status} (Tinggi air: {data.get('tinggi_air')} cm, Hujan: {data.get('hujan_persen')}%)"
         database.log_alert(device_id, old_status, status, msg)
         logger.warning(f"[TRANSITION] {msg}")
 
-        # Trigger Web Push and Emergency Alarm burst
+        # Picu notifikasi Web Push bertingkat (atau alarm berulang jika status BAHAYA)
         notifier.trigger_state_alert(
             device_id=device_id,
             station_name=station_name,
@@ -240,7 +258,7 @@ async def process_telemetry_payload(data: Dict[str, Any], source: str = "HTTP") 
             vapid_config=app_config.get("vapid", {})
         )
 
-        # Notify via WebSocket about status transition
+        # Siarkan event transisi status melalui WebSocket agar browser membunyikan alarm/ping
         await ws_manager.broadcast({
             "type": "STATUS_TRANSITION",
             "device_id": device_id,
@@ -252,7 +270,7 @@ async def process_telemetry_payload(data: Dict[str, Any], source: str = "HTTP") 
             "is_alarm_active": notifier.is_any_alarm_active()
         })
 
-    # Broadcast live telemetry update to all connected WebSockets
+    # Siarkan pembaruan angka telemetri real-time ke seluruh dashboard yang terbuka
     is_node_online = True if ptype == "dummy" else ((time.time() - device_last_seen.get(device_id, 0) < 15.0) if device_last_seen.get(device_id, 0) > 0 else False)
     await ws_manager.broadcast({
         "type": "TELEMETRY_UPDATE",
@@ -265,9 +283,9 @@ async def process_telemetry_payload(data: Dict[str, Any], source: str = "HTTP") 
     return data
 
 
-# --- Background Simulation Loop ---
+# Task latar belakang untuk menghasilkan data pos dummy & mendeteksi pos hardware yang putus (>15 detik)
 async def dummy_simulation_task():
-    """Background task generating telemetry for all dummy posts and manual overrides every 3 seconds."""
+    """Loop latar belakang yang memperbarui data pos simulasi dan memantau timeout hardware tiap 3 detik."""
     logger.info("[Simulator] Started background telemetry simulation loop (3s interval).")
     while True:
         try:
@@ -275,12 +293,12 @@ async def dummy_simulation_task():
             posts = app_config.get("posts", {})
             now = time.time()
 
-            # Iterate over a snapshot of all active posts
+            # Periksa setiap pos terdaftar secara bergantian menggunakan snapshot list(posts.items())
             for pid, pdata in list(posts.items()):
                 ptype = pdata.get("type", "hardware")
                 override = simulator.get_override_status(pid)
 
-                # Simulate if post is dummy or has manual override active
+                # Jalankan generator data jika pos bertipe dummy atau sedang di-override manual
                 if ptype == "dummy" or override:
                     d0 = float(pdata.get("d0", 150.0))
                     default_status = pdata.get("status", "AMAN")
@@ -296,7 +314,7 @@ async def dummy_simulation_task():
                     source = "SIMULATOR_OVERRIDE" if (ptype != "dummy" and override) else "SIMULATOR"
                     await process_telemetry_payload(sim_data, source=source)
                 elif ptype == "hardware" and not override:
-                    # Check if hardware node has been offline > 15s
+                    # Cek apakah perangkat keras ESP32 tidak mengirim data selama lebih dari 15 detik
                     last_seen = device_last_seen.get(pid, 0)
                     is_online = (now - last_seen < 15.0) if last_seen > 0 else False
                     if not is_online and device_last_status.get(pid) != "OFFLINE":
@@ -329,14 +347,14 @@ async def dummy_simulation_task():
         await asyncio.sleep(3.0)
 
 
-# --- Lifespan Context Manager ---
+# === BAGIAN 4: LIFESPAN & KONFIGURASI FASTAPI ===
+# Fungsi lifespan untuk menjalankan task background saat server nyala dan membersihkannya saat mati
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Startup
+    # Fase Startup: jalankan loop simulator dan worker USB Serial jika diaktifkan
     logger.info("[App] FloodPing-Py starting up...")
     sim_task = asyncio.create_task(dummy_simulation_task())
 
-    # Start optional USB serial if enabled
     serial_cfg = app_config.get("serial", {})
     global serial_worker
     if serial_cfg.get("enabled", False):
@@ -349,7 +367,7 @@ async def lifespan(app: FastAPI):
 
     yield
 
-    # Shutdown
+    # Fase Shutdown: hentikan simulator, serial worker, dan alarm aktif dengan aman
     logger.info("[App] FloodPing-Py shutting down...")
     sim_task.cancel()
     if serial_worker:
@@ -357,7 +375,7 @@ async def lifespan(app: FastAPI):
     notifier.stop_alarm_for_device(None)
 
 
-# FastAPI Application
+# Inisialisasi instance aplikasi FastAPI utama beserta folder static dan template HTML
 app = FastAPI(
     title="FloodPing-Py",
     description="100% Self-Hosted IoT Flood Early-Warning Telemetry & Alerting System",
@@ -365,17 +383,18 @@ app = FastAPI(
     lifespan=lifespan
 )
 
-# Static and Templates
 app.mount("/static", StaticFiles(directory="static"), name="static")
 templates = Jinja2Templates(directory="templates")
 
 
-# --- Pydantic Request Models ---
+# === BAGIAN 5: MODEL DATA (PYDANTIC CLASS) ===
+# Model validasi input login operator
 class LoginInput(BaseModel):
     username: str
     password: str
 
 
+# Model validasi payload JSON telemetri yang dikirim oleh ESP32-C3
 class TelemetryInput(BaseModel):
     device_id: str = "POS-01"
     suhu: Optional[float] = None
@@ -387,20 +406,24 @@ class TelemetryInput(BaseModel):
     status: Optional[str] = None
 
 
+# Model validasi input tombol simulator status banjir
 class SimulateInput(BaseModel):
     device_id: str
-    status: Optional[str] = None  # AMAN, SIAGA, WASPADA, BAHAYA, or AUTO
+    status: Optional[str] = None  # AMAN, SIAGA, WASPADA, BAHAYA, atau AUTO
 
 
+# Model validasi objek subscription Web Push dari browser
 class SubscribeInput(BaseModel):
     endpoint: str
     keys: Dict[str, str]
 
 
+# Model validasi payload untuk mematikan/acknowledge alarm darurat
 class AlarmAckInput(BaseModel):
     device_id: Optional[str] = None
 
 
+# Model validasi perubahan ambang batas (threshold) sensor banjir
 class ThresholdsInput(BaseModel):
     batas_siaga_hujan: Optional[float] = None
     batas_waspada: Optional[float] = None
@@ -408,31 +431,34 @@ class ThresholdsInput(BaseModel):
     sensor_height_d0: Optional[float] = None
 
 
+# Model validasi penambahan pos pemantauan baru
 class PostCreateInput(BaseModel):
     device_id: str
     name: str
     lat: float
     lon: float
     d0: float = 150.0
-    type: str = "dummy"  # "hardware" or "dummy"
+    type: str = "dummy"  # "hardware" atau "dummy"
     status: Optional[str] = "AMAN"
     dummy_config: Optional[Dict[str, Any]] = None
 
 
+# Model validasi pembaruan konfigurasi pos yang sudah ada
 class PostUpdateInput(BaseModel):
     name: Optional[str] = None
     lat: Optional[float] = None
     lon: Optional[float] = None
     d0: Optional[float] = None
-    type: Optional[str] = None  # "hardware" or "dummy"
+    type: Optional[str] = None  # "hardware" atau "dummy"
     status: Optional[str] = None
     dummy_config: Optional[Dict[str, Any]] = None
 
 
-# --- Web UI Routes ---
+# === BAGIAN 6: ROUTE HALAMAN WEB & SERVICE WORKER ===
+# Endpoint untuk menyajikan file Service Worker PWA pada scope root "/"
 @app.get("/sw.js")
 async def get_service_worker():
-    """Serve Service Worker from root with Service-Worker-Allowed header for full scope /."""
+    """Menyajikan file Service Worker dari root dengan header Service-Worker-Allowed."""
     return FileResponse(
         "static/sw.js",
         media_type="application/javascript",
@@ -440,9 +466,10 @@ async def get_service_worker():
     )
 
 
+# Endpoint halaman utama Dashboard Web FloodPing-Py
 @app.get("/", response_class=HTMLResponse)
 async def index_page(request: Request):
-    """Serve the single-page responsive mobile-first dark-mode PWA."""
+    """Menampilkan halaman web utama (Single-Page PWA Dashboard)."""
     return templates.TemplateResponse(
         request=request,
         name="index.html",
@@ -454,14 +481,13 @@ async def index_page(request: Request):
     )
 
 
-# --- API v1 Endpoints ---
-
-# --- Authentication Endpoints (Operator Login) ---
+# === BAGIAN 7: ENDPOINT AUTENTIKASI OPERATOR ===
+# Endpoint login operator dengan verifikasi hash SHA-256 dan proteksi anti brute-force
 @app.post("/api/v1/auth/login")
 async def operator_login(payload: LoginInput, request: Request):
     """
-    Authenticate operator with SHA-256 hashed password & constant-time compare.
-    Includes progressive anti brute-force protection (exponential backoff).
+    Mengautentikasi akun operator dengan perbandingan hash SHA-256 constant-time
+    serta menerapkan pembatasan percobaan gagal (rate limiter progresif).
     """
     clean_user = payload.username.strip().lower()
     clean_pass = payload.password.strip()
@@ -471,7 +497,7 @@ async def operator_login(payload: LoginInput, request: Request):
     rate_key = f"{client_ip}:{clean_user}"
     attempt = login_rate_limits.setdefault(rate_key, {"failed_count": 0, "locked_until": 0.0})
 
-    # Check active lockout
+    # Cek apakah IP + username ini masih berada dalam masa penguncian sementara
     if now < attempt.get("locked_until", 0.0):
         retry_after = max(1, int(math.ceil(attempt["locked_until"] - now)))
         return JSONResponse(
@@ -484,6 +510,7 @@ async def operator_login(payload: LoginInput, request: Request):
             headers={"Retry-After": str(retry_after)}
         )
 
+    # Hitung hash SHA-256 dari input NIM dan cocokkan secara aman (constant-time)
     op = OPERATORS.get(clean_user)
     cand_hash = hashlib.sha256(clean_pass.encode("utf-8")).hexdigest()
     is_valid = bool(op and hmac.compare_digest(cand_hash, op.get("nim_hash", "")))
@@ -492,8 +519,8 @@ async def operator_login(payload: LoginInput, request: Request):
         attempt["failed_count"] += 1
         failed_count = attempt["failed_count"]
 
+        # Jika salah >= 5 kali, aktifkan hukuman kunci sementara bertingkat (60s -> 300s -> 900s -> 3600s)
         if failed_count >= 5:
-            # Progressive backoff schedule: 60s -> 300s -> 900s -> 3600s
             if failed_count == 5:
                 lockout = 60
             elif failed_count == 6:
@@ -537,7 +564,7 @@ async def operator_login(payload: LoginInput, request: Request):
                 detail=f"Autentikasi gagal: Username atau NIM tidak cocok. Sisa kesempatan: {sisa}."
             )
 
-    # Success: reset failed attempts
+    # Jika login berhasil, reset counter gagal dan buat token sesi baru berlaku 7 hari
     login_rate_limits.pop(rate_key, None)
 
     token = f"fp_token_{secrets.token_hex(20)}"
@@ -562,9 +589,10 @@ async def operator_login(payload: LoginInput, request: Request):
     }
 
 
+# Endpoint logout operator untuk menghapus token sesi aktif di memori server
 @app.post("/api/v1/auth/logout")
 async def operator_logout(authorization: Optional[str] = Header(None), request: Request = None):
-    """Log out current operator and invalidate session."""
+    """Mengakhiri sesi login operator saat ini."""
     if authorization and authorization.startswith("Bearer "):
         token = authorization.split("Bearer ", 1)[1].strip()
         sess = active_sessions.pop(token, None)
@@ -581,9 +609,10 @@ async def operator_logout(authorization: Optional[str] = Header(None), request: 
     return {"ok": True, "message": "Berhasil logout."}
 
 
+# Endpoint untuk mengecek apakah token operator yang tersimpan di browser masih berlaku
 @app.get("/api/v1/auth/me")
 async def operator_me(authorization: Optional[str] = Header(None)):
-    """Check currently active operator session."""
+    """Memeriksa status sesi login operator yang sedang aktif."""
     if not authorization or not authorization.startswith("Bearer "):
         return {"ok": False, "authenticated": False, "user": None}
     token = authorization.split("Bearer ", 1)[1].strip()
@@ -601,13 +630,15 @@ async def operator_me(authorization: Optional[str] = Header(None)):
     }
 
 
+# === BAGIAN 8: ENDPOINT TELEMETRI ESP32 (KOMUNIKASI 2 ARAH) ===
+# Endpoint penerima data sensor real-time dari mikrokontroler ESP32-C3 via HTTP POST
 @app.post("/api/v1/telemetry")
 async def receive_telemetry(payload: TelemetryInput, x_api_key: Optional[str] = Header(None)):
     """
-    Receives real telemetry from ESP32-C3 hardware or serial.
-    Protected strictly by X-API-Key header.
-    Returns bidirectional threshold & weather response.
+    Menerima data telemetri langsung dari perangkat keras ESP32-C3.
+    Dilindungi header X-API-Key dan mengembalikan balasan JSON 2 arah (ambang batas, cuaca, dan perintah kalibrasi).
     """
+    # Validasi kecocokan X-API-Key agar hanya perangkat ESP32 resmi yang diizinkan mengirim data
     expected_key = app_config.get("api_key", "")
     if not x_api_key or x_api_key != expected_key:
         raise HTTPException(
@@ -618,10 +649,10 @@ async def receive_telemetry(payload: TelemetryInput, x_api_key: Optional[str] = 
     dev_id = payload.device_id.strip().upper()
     should_calib = pending_calibrations.pop(dev_id, False)
 
-    # Ingest telemetry
+    # Teruskan data sensor ke pipeline pemrosesan utama (simpan DB + broadcast WebSocket)
     processed = await process_telemetry_payload(payload.model_dump(), source="ESP32_HTTP")
 
-    # If incoming payload carries calibrated d0 from hardware, update config automatically
+    # Jika ESP32 mengirim nilai kalibrasi d0 baru yang berbeda, simpan otomatis ke config.json
     if payload.d0 is not None and payload.d0 > 0:
         posts = app_config.setdefault("posts", {})
         if dev_id in posts and abs(posts[dev_id].get("d0", 150.0) - payload.d0) > 0.05:
@@ -629,11 +660,11 @@ async def receive_telemetry(payload: TelemetryInput, x_api_key: Optional[str] = 
             config_manager.save_config(app_config)
             logger.info(f"[Calibration] Updated post {dev_id} d0 to {payload.d0} cm from hardware")
 
-    # Fetch live weather (cached 10 min)
+    # Ambil info cuaca Open-Meteo terbaru dan ambang batas untuk dikirim balik ke ESP32
     live_w = await weather.get_live_weather()
     thresholds = app_config.get("thresholds", {})
 
-    # Bidirectional response as specified in prompt
+    # Komunikasi 2 arah: kirim balasan JSON ke ESP32 berisi cuaca, ambang batas, status tercatat, & flag kalibrasi d0
     return {
         "ok": True,
         "cuaca_api": live_w.get("condition", "Cerah Berawan"),
@@ -645,22 +676,27 @@ async def receive_telemetry(payload: TelemetryInput, x_api_key: Optional[str] = 
     }
 
 
+# === BAGIAN 9: ENDPOINT DASHBOARD, SIMULATOR, ALARM & KONFIGURASI ===
+# Endpoint untuk mengambil data cuaca Pamulang terkini dan prakiraan 24 jam dari Open-Meteo
 @app.get("/api/v1/weather")
 async def get_weather():
-    """Fetch live weather for Pamulang from Open-Meteo API (10-minute cache)."""
+    """Mengambil data cuaca live wilayah Pamulang dari Open-Meteo API (cache 10 menit)."""
     return await weather.get_live_weather()
 
 
+# Endpoint simulator demo untuk memaksa status pos tertentu (AMAN/SIAGA/WASPADA/BAHAYA/AUTO)
 @app.post("/api/v1/simulate")
 async def simulate_status(payload: SimulateInput, request: Request, operator: Dict = Depends(get_current_operator)):
     """
-    Demo Simulator: Override any post (POS-01, POS-02, POS-03) to AMAN, SIAGA, WASPADA, or BAHAYA,
-    or pass 'AUTO' to reset to normal realistic behavior. Protected: requires operator login.
+    Simulator Demo: Memaksa status pos (POS-01, POS-02, POS-03) menjadi AMAN, SIAGA, WASPADA, atau BAHAYA,
+    atau kirim 'AUTO' untuk mengembalikan ke simulasi realistis normal (wajib login operator).
     """
     try:
+        # Terapkan status override di modul simulator
         res = simulator.set_manual_override(payload.device_id, payload.status)
         logger.info(f"[Simulator] Override applied: {res}")
 
+        # Catat aksi simulasi ke tabel audit log
         database.save_audit_log(
             username=operator["username"],
             name=operator["name"],
@@ -669,7 +705,7 @@ async def simulate_status(payload: SimulateInput, request: Request, operator: Di
             ip=get_client_ip(request)
         )
 
-        # Immediately generate and broadcast a reading with the new state
+        # Langsung buat pembacaan baru dan siarkan hasilnya ke dashboard
         thresholds = app_config.get("thresholds", {})
         post_info = app_config.get("posts", {}).get(payload.device_id, {})
         d0 = post_info.get("d0", 150.0)
@@ -699,30 +735,34 @@ async def simulate_status(payload: SimulateInput, request: Request, operator: Di
         raise HTTPException(status_code=400, detail=str(e))
 
 
+# Endpoint untuk mengambil VAPID public key agar browser bisa mendaftar Web Push
 @app.get("/api/v1/vapid-public-key")
 async def get_vapid_key():
-    """Return VAPID Public Key for Web Push browser subscription."""
+    """Mengembalikan VAPID Public Key untuk langganan notifikasi Web Push browser."""
     vapid_key = app_config.get("vapid", {}).get("public_key", "")
     return {"public_key": vapid_key}
 
 
+# Endpoint untuk menyimpan langganan Web Push browser ke database SQLite
 @app.post("/api/v1/subscribe")
 async def subscribe_push(sub: SubscribeInput):
-    """Save Web Push Subscription to SQLite database."""
+    """Menyimpan data Web Push Subscription browser ke database SQLite."""
     saved = database.save_push_subscription(sub.model_dump())
+    # Tolak jika payload langganan gagal disimpan
     if not saved:
         raise HTTPException(status_code=400, detail="Invalid push subscription payload")
     logger.info(f"[Push] Registered browser subscription: {sub.endpoint[:40]}...")
     return {"ok": True, "message": "Subscription registered successfully"}
 
 
+# Endpoint untuk mematikan alarm berulang dan menandai peringatan sudah dibaca
 @app.post("/api/v1/alarm/acknowledge")
 async def acknowledge_alarm(payload: Optional[AlarmAckInput] = None):
-    """Silence active alarm burst loop and acknowledge active alerts in DB."""
+    """Menghentikan loop burst alarm aktif dan menandai peringatan sebagai diakui di DB."""
     device_id = payload.device_id if payload else None
     count = notifier.stop_alarm_for_device(device_id)
 
-    # Broadcast silence to all open WebSockets
+    # Siarkan penghentian alarm ke seluruh WebSocket yang sedang terbuka
     await ws_manager.broadcast({
         "type": "ALARM_ACKNOWLEDGED",
         "device_id": device_id,
@@ -737,9 +777,10 @@ async def acknowledge_alarm(payload: Optional[AlarmAckInput] = None):
     }
 
 
+# Endpoint untuk mengirim notifikasi uji coba ke semua perangkat yang berlangganan Web Push
 @app.post("/api/v1/test-push")
 async def test_push(request: Request, operator: Dict = Depends(get_current_operator)):
-    """Send test notification to verify Web Push is working. Protected: requires operator login."""
+    """Mengirim notifikasi uji coba untuk memastikan Web Push berfungsi (wajib login operator)."""
     vapid_cfg = app_config.get("vapid", {})
     payload = {
         "title": "🔔 Uji Coba Notifikasi FloodPing-Py",
@@ -756,6 +797,7 @@ async def test_push(request: Request, operator: Dict = Depends(get_current_opera
     subs = database.get_all_push_subscriptions()
     total_subs = len(subs)
 
+    # Cek apakah sudah ada minimal 1 perangkat yang terdaftar Web Push
     if total_subs == 0:
         return {
             "ok": False,
@@ -773,6 +815,7 @@ async def test_push(request: Request, operator: Dict = Depends(get_current_opera
         ip=get_client_ip(request)
     )
 
+    # Jika tidak ada satu pun push yang berhasil terkirim, tampilkan pesan error terakhir
     if sent_count == 0 and total_subs > 0:
         last_err = notifier.get_last_push_error() or "Endpoint push browser menolak permintaan."
         return {
@@ -790,31 +833,33 @@ async def test_push(request: Request, operator: Dict = Depends(get_current_opera
     }
 
 
+# Endpoint untuk mengambil daftar seluruh pos beserta data telemetri dan status online terbaru
 @app.get("/api/v1/posts")
 async def get_posts():
-    """Get all posts with their latest telemetry, config, and connection status."""
+    """Mengambil semua pos pemantauan beserta telemetri terbaru, konfigurasi, dan status koneksi."""
     latest_all = database.get_latest_telemetry_all_posts()
     overrides = simulator.get_all_overrides()
     now = time.time()
 
     posts = app_config.get("posts", {})
     response = []
+    # Ulangi setiap pos yang terdaftar di config untuk membangun daftar status lengkap
     for pid, pdata in posts.items():
         latest = latest_all.get(pid, {})
         last_seen = device_last_seen.get(pid, 0)
         ptype = pdata.get("type", "hardware")
         override = overrides.get(pid)
 
-        # Real connection status:
-        # A post is ONLINE if it is a dummy post, or has received real hardware telemetry within the last 15 seconds.
-        # Hardware nodes NEVER report is_online=True merely due to an active simulation override.
+        # Penentuan status koneksi nyata:
+        # Pos dianggap ONLINE jika bertipe dummy, atau menerima data hardware nyata dalam 15 detik terakhir.
+        # Node hardware tidak pernah dianggap is_online=True hanya karena sedang memakai override simulasi.
         if ptype == "dummy":
             is_online = True
         else:
             is_online = (now - last_seen < 15.0) if last_seen > 0 else False
 
-        # If disconnected hardware and NO override: zero-out all telemetry and mark status OFFLINE
-        # If simulation override is active: preserve simulated metrics for testing while keeping is_online=False
+        # Jika hardware terputus dan TIDAK ada override: nolkan semua angka telemetri & tandai OFFLINE.
+        # Jika override simulasi aktif: pertahankan angka simulasi untuk uji coba dengan is_online=False.
         if not is_online and not override:
             latest = {
                 "device_id": pid,
@@ -854,10 +899,12 @@ async def get_posts():
     return response
 
 
+# Endpoint untuk menambahkan pos pemantauan baru (wajib login operator)
 @app.post("/api/v1/posts")
 async def create_post(payload: PostCreateInput, request: Request, operator: Dict = Depends(get_current_operator)):
-    """Create a new monitoring post with ID, name, coords, d0, and mode. Protected."""
+    """Membuat pos pemantauan baru lengkap dengan ID, nama, koordinat, d0, dan mode (terproteksi)."""
     clean_id = payload.device_id.strip().upper()
+    # Validasi ID perangkat tidak boleh kosong atau duplikat
     if not clean_id:
         raise HTTPException(status_code=400, detail="Device ID tidak boleh kosong.")
 
@@ -891,6 +938,7 @@ async def create_post(payload: PostCreateInput, request: Request, operator: Dict
     config_manager.save_config(app_config)
 
     device_last_status[clean_id] = new_post["status"]
+    # Inisialisasi state simulator jika pos baru bertipe dummy
     if post_type == "dummy":
         simulator.reset_post_state(clean_id, dummy_cfg)
 
@@ -902,7 +950,7 @@ async def create_post(payload: PostCreateInput, request: Request, operator: Dict
         ip=get_client_ip(request)
     )
 
-    # Broadcast updated posts to all connected WebSockets
+    # Siarkan daftar pos terbaru ke seluruh client WebSocket
     await ws_manager.broadcast({
         "type": "POSTS_UPDATED",
         "posts": posts
@@ -915,15 +963,17 @@ async def create_post(payload: PostCreateInput, request: Request, operator: Dict
     }
 
 
+# Endpoint untuk memperbarui pengaturan, koordinat, D0, atau konfigurasi dummy pos tertentu
 @app.put("/api/v1/posts/{device_id}")
 async def update_post(device_id: str, payload: PostUpdateInput, request: Request, operator: Dict = Depends(get_current_operator)):
-    """Update configuration, mode, and dummy fine-tuning for an existing post. Protected."""
+    """Memperbarui konfigurasi, mode, dan parameter dummy untuk pos yang sudah ada (terproteksi)."""
     clean_id = device_id.strip().upper()
     posts = app_config.setdefault("posts", {})
     if clean_id not in posts:
         raise HTTPException(status_code=404, detail=f"Pos '{clean_id}' tidak ditemukan.")
 
     post = posts[clean_id]
+    # Perbarui field pos hanya jika nilainya dikirim dalam payload request
     if payload.name is not None:
         post["name"] = payload.name
     if payload.lat is not None:
@@ -939,6 +989,7 @@ async def update_post(device_id: str, payload: PostUpdateInput, request: Request
         if clean_type in ("hardware", "dummy"):
             post["type"] = clean_type
 
+    # Jika ada perubahan konfigurasi dummy, terapkan dan reset state simulator pos
     if payload.dummy_config is not None:
         current_cfg = post.get("dummy_config", {
             "tinggi_air": 15.0,
@@ -961,7 +1012,7 @@ async def update_post(device_id: str, payload: PostUpdateInput, request: Request
         ip=get_client_ip(request)
     )
 
-    # Broadcast updated posts
+    # Siarkan pembaruan daftar pos ke semua dashboard
     await ws_manager.broadcast({
         "type": "POSTS_UPDATED",
         "posts": posts
@@ -974,20 +1025,23 @@ async def update_post(device_id: str, payload: PostUpdateInput, request: Request
     }
 
 
+# Endpoint untuk menghapus pos pemantauan (minimal harus menyisakan 1 pos aktif)
 @app.delete("/api/v1/posts/{device_id}")
 async def delete_post(device_id: str, request: Request, operator: Dict = Depends(get_current_operator)):
-    """Delete a monitoring post. Protected."""
+    """Menghapus pos pemantauan dari konfigurasi sistem (terproteksi)."""
     clean_id = device_id.strip().upper()
     posts = app_config.setdefault("posts", {})
     if clean_id not in posts:
         raise HTTPException(status_code=404, detail=f"Pos '{clean_id}' tidak ditemukan.")
 
+    # Cegah penghapusan jika tersisa hanya 1 pos
     if len(posts) <= 1:
         raise HTTPException(status_code=400, detail="Minimal harus ada 1 pos pemantauan aktif.")
 
     del posts[clean_id]
     config_manager.save_config(app_config)
 
+    # Bersihkan state simulator, cache status, dan alarm untuk pos yang dihapus
     simulator.remove_post_state(clean_id)
     device_last_seen.pop(clean_id, None)
     device_last_status.pop(clean_id, None)
@@ -1001,7 +1055,7 @@ async def delete_post(device_id: str, request: Request, operator: Dict = Depends
         ip=get_client_ip(request)
     )
 
-    # Broadcast updated posts
+    # Siarkan daftar pos terbaru ke dashboard
     await ws_manager.broadcast({
         "type": "POSTS_UPDATED",
         "posts": posts
@@ -1013,14 +1067,16 @@ async def delete_post(device_id: str, request: Request, operator: Dict = Depends
     }
 
 
+# Endpoint untuk menjadwalkan kalibrasi titik nol (D0) sensor ultrasonik di hardware ESP32
 @app.post("/api/v1/posts/{device_id}/calibrate")
 async def trigger_post_calibration(device_id: str, request: Request, operator: Dict = Depends(get_current_operator)):
-    """Schedule zero-point D0 calibration on the hardware post during next telemetry ingestion. Protected."""
+    """Menjadwalkan kalibrasi titik nol D0 pada pos hardware saat payload telemetri berikutnya tiba (terproteksi)."""
     clean_id = device_id.strip().upper()
     posts = app_config.get("posts", {})
     if clean_id not in posts:
         raise HTTPException(status_code=404, detail=f"Pos '{clean_id}' tidak ditemukan.")
 
+    # Tandai pos ini agar dikalibrasi ketika payload ESP32 berikutnya masuk
     pending_calibrations[clean_id] = True
     logger.info(f"[Calibration] Operator {operator['name']} scheduled D0 calibration for {clean_id}")
     database.save_audit_log(
@@ -1037,21 +1093,24 @@ async def trigger_post_calibration(device_id: str, request: Request, operator: D
     }
 
 
+# Endpoint untuk mengambil data riwayat telemetri untuk grafik Chart.js
 @app.get("/api/v1/telemetry/history")
 async def get_history(device_id: str = "POS-01", limit: int = 50):
-    """Retrieve telemetry history for Chart.js and inspection."""
+    """Mengambil riwayat telemetri untuk grafik Chart.js dan inspeksi data."""
     return database.get_telemetry_history(device_id, limit=limit)
 
 
+# Endpoint untuk mengambil tabel log telemetri dengan filter opsional pos dan status
 @app.get("/api/v1/logs")
 async def get_logs(limit: int = 100, device_id: Optional[str] = None, status: Optional[str] = None):
-    """Retrieve telemetry log entries with optional filters."""
+    """Mengambil daftar catatan log telemetri dengan filter pos atau status opsional."""
     return database.get_recent_logs(limit=limit, device_id=device_id, status=status)
 
 
+# Endpoint untuk mengunduh seluruh riwayat log telemetri dalam format file CSV
 @app.get("/api/v1/logs/export")
 async def export_logs_csv():
-    """Download telemetry history as a standard CSV file."""
+    """Mengunduh riwayat telemetri sebagai file CSV standar."""
     csv_content = database.get_telemetry_csv()
     return Response(
         content=csv_content,
@@ -1063,15 +1122,17 @@ async def export_logs_csv():
     )
 
 
+# Endpoint untuk mengambil catatan audit log aktivitas operator (wajib login)
 @app.get("/api/v1/audit-logs")
 async def get_audit_logs(limit: int = 50, operator: Dict = Depends(get_current_operator)):
-    """Retrieve operator audit trail records. Protected."""
+    """Mengambil catatan jejak audit aktivitas operator (terproteksi)."""
     return database.get_recent_audit_logs(limit=limit)
 
 
+# Endpoint untuk mengambil riwayat peringatan perubahan status dan status alarm aktif
 @app.get("/api/v1/alerts")
 async def get_alerts(limit: int = 50):
-    """Retrieve alert transition logs and active alarm state."""
+    """Mengambil log transisi peringatan bahaya dan status alarm yang sedang aktif."""
     logs = database.get_alert_logs(limit=limit)
     return {
         "is_alarm_active": notifier.is_any_alarm_active(),
@@ -1079,9 +1140,10 @@ async def get_alerts(limit: int = 50):
     }
 
 
+# Endpoint untuk mengambil seluruh konfigurasi sistem bagi operator yang sudah login
 @app.get("/api/v1/config")
 async def get_settings(operator: Dict = Depends(get_current_operator)):
-    """Get system thresholds and configuration. Protected: requires operator login."""
+    """Mengambil ambang batas dan konfigurasi sistem (terproteksi: wajib login operator)."""
     return {
         "api_key": app_config.get("api_key"),
         "thresholds": app_config.get("thresholds"),
@@ -1092,10 +1154,12 @@ async def get_settings(operator: Dict = Depends(get_current_operator)):
     }
 
 
+# Endpoint untuk memperbarui ambang batas banjir (Siaga Hujan, Waspada, Bahaya, dan D0)
 @app.post("/api/v1/config/thresholds")
 async def update_thresholds(th: ThresholdsInput, request: Request, operator: Dict = Depends(get_current_operator)):
-    """Update water level and rain thresholds. Protected."""
+    """Memperbarui ambang batas tinggi air dan intensitas hujan (terproteksi)."""
     current = app_config.get("thresholds", {})
+    # Perbarui nilai ambang batas yang dikirim dari form pengaturan
     if th.batas_siaga_hujan is not None:
         current["batas_siaga_hujan"] = th.batas_siaga_hujan
     if th.batas_waspada is not None:
@@ -1116,7 +1180,7 @@ async def update_thresholds(th: ThresholdsInput, request: Request, operator: Dic
         ip=get_client_ip(request)
     )
 
-    # Broadcast updated thresholds to UI
+    # Siarkan pembaruan ambang batas ke UI dashboard
     await ws_manager.broadcast({
         "type": "CONFIG_UPDATE",
         "thresholds": current
@@ -1125,9 +1189,10 @@ async def update_thresholds(th: ThresholdsInput, request: Request, operator: Dic
     return {"ok": True, "thresholds": current}
 
 
+# Endpoint untuk membuat ulang API Key rahasia bagi perangkat ESP32
 @app.post("/api/v1/config/regenerate-key")
 async def regenerate_api_key(request: Request, operator: Dict = Depends(get_current_operator)):
-    """Regenerate secret API Key for ESP32. Protected."""
+    """Membuat ulang Secret API Key acak untuk autentikasi ESP32 (terproteksi)."""
     new_key = f"FLOODPING-KEY-{secrets.token_hex(16).upper()}"
     app_config["api_key"] = new_key
     config_manager.save_config(app_config)
@@ -1142,16 +1207,19 @@ async def regenerate_api_key(request: Request, operator: Dict = Depends(get_curr
     return {"ok": True, "api_key": new_key}
 
 
+# Endpoint untuk melihat daftar port COM serial USB yang tersedia di komputer server
 @app.get("/api/v1/serial/ports")
 async def get_serial_ports(operator: Dict = Depends(get_current_operator)):
-    """List available COM ports. Protected."""
+    """Menampilkan daftar port COM serial yang tersedia (terproteksi)."""
     return list_serial_ports()
 
 
+# Endpoint untuk menghubungkan worker pembaca serial USB ke port COM tertentu
 @app.post("/api/v1/serial/connect")
 async def connect_serial(request: Request, port: str = Query(...), baudrate: int = 115200, operator: Dict = Depends(get_current_operator)):
-    """Connect USB serial worker to specified COM port. Protected."""
+    """Menghubungkan USB serial worker ke port COM yang dipilih (terproteksi)."""
     global serial_worker
+    # Hentikan worker serial sebelumnya jika sedang aktif
     if serial_worker:
         serial_worker.stop()
 
@@ -1179,18 +1247,20 @@ async def connect_serial(request: Request, port: str = Query(...), baudrate: int
     return {"ok": True, "port": port, "baudrate": baudrate, "connected": True}
 
 
-# --- WebSocket Endpoint ---
+# === BAGIAN 10: ENDPOINT WEBSOCKET REAL-TIME & ENTRY POINT SERVER ===
+# Jalur WebSocket real-time untuk mengirim pembaruan langsung ke dashboard browser tanpa refresh
 @app.websocket("/ws")
 async def websocket_endpoint(websocket: WebSocket):
+    """Menangani koneksi WebSocket dua arah: mengirim state awal dan mendengarkan perintah browser."""
     await ws_manager.connect(websocket)
     try:
-        # Send initial dump
+        # Kirim state awal lengkap begitu browser baru terhubung ke WebSocket
         latest_all = database.get_latest_telemetry_all_posts()
         live_w = await weather.get_live_weather()
         overrides = simulator.get_all_overrides()
         now = time.time()
 
-        # Zero-out disconnected hardware posts in initial latest_telemetry (unless active override)
+        # Nolkan angka telemetri pos hardware yang sedang terputus (kecuali jika ada override simulasi)
         enriched_posts = {}
         for pid, pdata in app_config.get("posts", {}).items():
             ptype = pdata.get("type", "hardware")
@@ -1221,8 +1291,9 @@ async def websocket_endpoint(websocket: WebSocket):
             "is_alarm_active": notifier.is_any_alarm_active()
         })
 
+        # Loop terus-menerus untuk menjaga koneksi tetap hidup dan menerima perintah dari browser
         while True:
-            # Keepalive and client command listener
+            # Keepalive dan pendengar perintah client (PING / ACKNOWLEDGE_ALARM)
             data = await websocket.receive_text()
             try:
                 msg = json.loads(data)
@@ -1245,6 +1316,7 @@ async def websocket_endpoint(websocket: WebSocket):
         ws_manager.disconnect(websocket)
 
 
+# Menjalankan server ASGI Uvicorn secara langsung jika file main.py dieksekusi sebagai program utama
 if __name__ == "__main__":
     import uvicorn
     uvicorn.run("main:app", host="0.0.0.0", port=8000, reload=True)

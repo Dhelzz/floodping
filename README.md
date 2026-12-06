@@ -149,4 +149,4 @@ Langkah pemasangan:
 
 ## Lisensi
 
-Proyek ini dikembangkan secara terbuka untuk keperluan pemantauan lingkungan, penelitian akademik, dan sistem proteksi dini masyarakat terhadap risiko bencana banjir.
+Proyek ini dikembangkan oleh fadhel secara terbuka untuk keperluan pemantauan lingkungan, penelitian akademik, dan sistem proteksi dini masyarakat terhadap risiko bencana banjir. Dan tidak untuk di perjual belikan.
